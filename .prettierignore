@@ -1,0 +1,9 @@
+.next
+node_modules
+drizzle/meta
+package-lock.json
+playwright-report
+test-results
+coverage
+CLAUDE.md
+next-env.d.ts
