@@ -150,22 +150,25 @@ ${input.ip}`,
 
   const token = randomToken();
   const expiresAt = new Date(input.now.getTime() + SESSION_TTL_HOURS * 60 * 60 * 1000);
-  await db.insert(sessions).values({
-    id: sha256Hex(token),
-    userId: user.id,
-    createdAt: input.now,
-    expiresAt,
+  // Session and audit entry together: never a session without its audit trail.
+  await db.transaction(async (tx) => {
+    await tx.insert(sessions).values({
+      id: sha256Hex(token),
+      userId: user.id,
+      createdAt: input.now,
+      expiresAt,
+    });
+    await recordAudit(
+      {
+        actor: { type: 'user', userId: user.id },
+        action: 'auth.login.succeeded',
+        entityType: 'user',
+        entityId: user.id,
+        at: input.now,
+      },
+      tx,
+    );
   });
-  await recordAudit(
-    {
-      actor: { type: 'user', userId: user.id },
-      action: 'auth.login.succeeded',
-      entityType: 'user',
-      entityId: user.id,
-      at: input.now,
-    },
-    db,
-  );
   return {
     ok: true,
     token,
@@ -191,11 +194,12 @@ export async function getSessionUser(
 }
 
 export async function logout(token: string, now: Date, db: DbOrTx = getDb()): Promise<void> {
-  const [deleted] = await db
-    .delete(sessions)
-    .where(eq(sessions.id, sha256Hex(token)))
-    .returning({ userId: sessions.userId });
-  if (deleted) {
+  await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(sessions)
+      .where(eq(sessions.id, sha256Hex(token)))
+      .returning({ userId: sessions.userId });
+    if (!deleted) return;
     await recordAudit(
       {
         actor: { type: 'user', userId: deleted.userId },
@@ -204,9 +208,9 @@ export async function logout(token: string, now: Date, db: DbOrTx = getDb()): Pr
         entityId: deleted.userId,
         at: now,
       },
-      db,
+      tx,
     );
-  }
+  });
 }
 
 /** Role check for server code. Throws so a missing check fails loudly. */

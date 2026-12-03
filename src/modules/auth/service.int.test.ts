@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { getDb } from '@/shared/db/client';
 import { sessions } from './schema';
@@ -223,6 +223,48 @@ describe('sessions', () => {
     await logout(token, now);
     await expect(getSessionUser(token, now)).resolves.toBeNull();
     expect(await actions()).toEqual(['auth.login.succeeded', 'auth.logout']);
+  });
+});
+
+describe('login and logout are atomic with their audit entry', () => {
+  // A trigger makes the audit insert fail, standing in for a crash between the two writes.
+  async function failAuditFor(action: string) {
+    await getDb().execute(
+      sql.raw(`
+        CREATE FUNCTION fail_audit() RETURNS trigger AS $$
+        BEGIN RAISE EXCEPTION 'audit down'; END $$ LANGUAGE plpgsql;
+        CREATE TRIGGER fail_audit BEFORE INSERT ON audit_log
+          FOR EACH ROW WHEN (NEW.action = '${action}') EXECUTE FUNCTION fail_audit();
+      `),
+    );
+  }
+
+  afterEach(async () => {
+    await getDb().execute(
+      sql.raw(`DROP TRIGGER IF EXISTS fail_audit ON audit_log;
+               DROP FUNCTION IF EXISTS fail_audit();`),
+    );
+  });
+
+  it('creates no session when the audit entry cannot be written', async () => {
+    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
+    await failAuditFor('auth.login.succeeded');
+    await expect(
+      loginWithPassword({ email: 'a@example.com', password, ip: 'ip', now }, demoConfig),
+    ).rejects.toThrow();
+    expect(await getDb().select().from(sessions)).toEqual([]);
+  });
+
+  it('keeps the session when the logout audit entry cannot be written', async () => {
+    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
+    const result = await loginWithPassword(
+      { email: 'a@example.com', password, ip: 'ip', now },
+      demoConfig,
+    );
+    if (!result.ok) throw new Error('login failed');
+    await failAuditFor('auth.logout');
+    await expect(logout(result.token, now)).rejects.toThrow();
+    await expect(getSessionUser(result.token, now)).resolves.not.toBeNull();
   });
 });
 
