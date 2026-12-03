@@ -67,6 +67,8 @@ PWA: manifest, ícones, service worker simples, instalável no celular. Não dep
 
 Monolito modular. Cada domínio fica em `src/modules/<nome>` com suas regras, acesso a dados e testes. Módulos conversam por **eventos de domínio** (por exemplo `appointment.created`, `appointment.cancelled`, `appointment.completed`), não por chamadas diretas. Assim, módulos futuros (notas fiscais, pagamentos, prontuário) se encaixam sem alterar os existentes.
 
+Hoje o barramento de eventos fica só na memória: um evento se perde se o servidor cair. Por isso, efeito que não pode se perder (como os jobs de lembrete, a partir do D3) é gravado na **mesma transação** que cria ou altera a consulta (padrão outbox), e não depende do evento em memória.
+
 Módulos da fase 1: `auth`, `patients`, `scheduling`, `booking` (página pública), `notifications`, `messaging`, `chatbot`, `waitlist`, `calendar-sync`, `audit`, `settings`.
 
 ### Adaptadores trocáveis (o que dá a versatilidade)
@@ -133,6 +135,8 @@ Datas e horas em UTC no banco; exibir em `America/Sao_Paulo`.
 ## 9. Segurança e LGPD
 
 - HTTPS obrigatório, cookies `Secure` e `HttpOnly`, proteção CSRF, cabeçalhos de segurança, limite de tentativas de login.
+- CSRF: server actions usam a checagem de origem do Next.js. Rotas de API públicas que não são server actions (por exemplo as do agendamento online) validam o cabeçalho `Origin` ou exigem token, com teste (a partir do D2).
+- Política de conteúdo (CSP): ainda não existe; entra na revisão de segurança do D5.
 - 2FA obrigatório para `owner` e `staff`.
 - CPF e outros campos sensíveis criptografados em repouso; chave fora do banco.
 - Log de auditoria para leitura e alteração de dados de paciente.
@@ -149,11 +153,11 @@ Trabalhar nesta ordem. Cada marco termina com testes passando e uma demonstraç�
 ### Agora: demonstração (custo zero)
 
 - **D0 – Base:** projeto, CI, migrações, `.env.example`, autenticação com papéis e log de auditoria, `DEMO_MODE`, interfaces de adaptadores com os provedores `internal` e `demo`.
-- **D1 – Agenda:** tipos de consulta, disponibilidade e exceções, CRUD de consultas, visão de dia e semana, restrição contra dupla marcação, importação por CSV.
-- **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado.
-- **D3 – Lembretes simulados:** `scheduled_jobs`, `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo".
+- **D1 – Agenda:** tipos de consulta, disponibilidade e exceções, CRUD de consultas, visão de dia e semana, restrição contra dupla marcação, importação por CSV, tabela `settings` mínima com as regras de agenda (sem tela).
+- **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado, validação de origem nas rotas de API públicas, tela de configurações.
+- **D3 – Lembretes simulados:** `scheduled_jobs` gravados na mesma transação da consulta (outbox), `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo".
 - **D4 – Simulador de WhatsApp:** tela de conversa que fala com o mesmo módulo do chatbot (FAQ, agendar, remarcar, cancelar, repasse para humano, mensagem de urgência).
-- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`.
+- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`.
 
 ### Depois: produção (somente quando a médica aprovar a demonstração)
 
@@ -239,7 +243,7 @@ Objetivo: mostrar o produto funcionando em um endereço público, de graça, sem
 2. Nada de recurso exclusivo de Vercel, Neon ou Supabase no código de negócio. Se precisar de algo da Vercel (por exemplo o cron), isolar em um arquivo de configuração de implantação.
 3. Manter desde o D0 um `Dockerfile` e um `docker-compose.prod.yml` que funcionem, e construir a imagem na integração contínua. Eles não são usados na demonstração, mas provam que o mesmo código sobe num servidor comum.
 4. Migrações de banco versionadas, que rodam do zero em qualquer Postgres.
-5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`.
+5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`, ou existir no banco algum usuário fictício do seed. Com `DEMO_MODE=false`, o seed se recusa a rodar e o login recusa os usuários fictícios. Tudo isso tem teste.
 
 ## 16. Migração da demonstração para produção
 
