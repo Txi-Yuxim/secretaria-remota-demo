@@ -201,7 +201,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 
-`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` vale `false` quando ausente.
+`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` aceita só `true` ou `false` (ausente ou vazio vale `false`); qualquer outro valor faz o app recusar subir. A faixa de aviso e o `noindex` leem o mesmo valor.
 
 ## 14. Decisões em aberto
 

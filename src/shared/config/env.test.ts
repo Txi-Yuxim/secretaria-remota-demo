@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { ConfigError, parseConfig } from './env';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConfigError, demoModeFromEnv, parseConfig } from './env';
 
 const base = {
   DATABASE_URL: 'postgres://localhost/secretaria_test',
@@ -32,6 +32,21 @@ describe('parseConfig', () => {
     const config = parseConfig({ ...base, DEMO_MODE: '', MESSAGING_PROVIDER: 'email' });
     expect(config.demoMode).toBe(false);
   });
+
+  it('accepts DEMO_MODE=false', () => {
+    expect(parseConfig({ ...base, DEMO_MODE: 'false', MESSAGING_PROVIDER: 'email' }).demoMode).toBe(
+      false,
+    );
+  });
+
+  it.each(['yes', 'on', '1', '0', 'TRUE', 'True', ' true', 'false '])(
+    'refuses DEMO_MODE=%j instead of guessing',
+    (value) => {
+      expect(problemsOf({ ...base, DEMO_MODE: value })).toEqual([
+        expect.stringContaining('DEMO_MODE precisa ser "true" ou "false"'),
+      ]);
+    },
+  );
 
   it('requires the demo messaging provider in demo mode', () => {
     expect(problemsOf({ ...base, MESSAGING_PROVIDER: 'whatsapp-cloud' })).toEqual([
@@ -71,11 +86,30 @@ describe('parseConfig', () => {
     );
   });
 
+  it('reports an invalid DEMO_MODE together with the other problems', () => {
+    expect(problemsOf({ DEMO_MODE: 'yes' }).join('\n')).toMatch(/DEMO_MODE[\s\S]*DATABASE_URL/);
+  });
+
   it('splits DEV_ALLOWED_RECIPIENTS', () => {
     const config = parseConfig({
       ...base,
       DEV_ALLOWED_RECIPIENTS: ' +5500900000001, a@example.com ,',
     });
     expect(config.devAllowedRecipients).toEqual(['+5500900000001', 'a@example.com']);
+  });
+});
+
+describe('demoModeFromEnv (banner, noindex)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('follows the same rule as parseConfig', () => {
+    vi.stubEnv('DEMO_MODE', 'true');
+    expect(demoModeFromEnv()).toBe(true);
+    vi.stubEnv('DEMO_MODE', 'false');
+    expect(demoModeFromEnv()).toBe(false);
+    vi.stubEnv('DEMO_MODE', 'on');
+    expect(() => demoModeFromEnv()).toThrow(ConfigError);
   });
 });

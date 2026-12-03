@@ -1,10 +1,10 @@
 import type { MetadataRoute } from 'next';
-import { isDemoModeFromEnv } from '@/shared/config/env';
+import { demoModeFromEnv } from '@/shared/config/env';
 
 export const dynamic = 'force-dynamic';
 
 export default function robots(): MetadataRoute.Robots {
-  return isDemoModeFromEnv()
+  return demoModeFromEnv()
     ? { rules: { userAgent: '*', disallow: '/' } }
     : { rules: { userAgent: '*', allow: '/', disallow: ['/painel', '/api'] } };
 }

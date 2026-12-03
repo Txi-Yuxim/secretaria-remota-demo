@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { isDemoModeFromEnv } from '@/shared/config/env';
+import { demoModeFromEnv } from '@/shared/config/env';
 import './globals.css';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export function generateMetadata(): Metadata {
   return {
     title: { default: 'Secretária Remota (DEMO)', template: '%s · Secretária Remota (DEMO)' },
     description: 'Agenda, agendamento online e lembretes para consultório.',
-    robots: isDemoModeFromEnv() ? { index: false, follow: false } : undefined,
+    robots: demoModeFromEnv() ? { index: false, follow: false } : undefined,
   };
 }
 
@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const demo = isDemoModeFromEnv();
+  const demo = demoModeFromEnv();
   return (
     <html lang="pt-BR">
       <body className="min-h-dvh">

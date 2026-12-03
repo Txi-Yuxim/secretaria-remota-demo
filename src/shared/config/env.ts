@@ -22,7 +22,6 @@ const envSchema = z.object({
   APP_BASE_URL: z.url(),
   SESSION_SECRET: z.string().default(''),
   ENCRYPTION_KEY: z.string().default(''),
-  DEMO_MODE: flag,
   MESSAGING_PROVIDER: z.enum(MESSAGING_PROVIDERS),
   CALENDAR_PROVIDER: z.enum(CALENDAR_PROVIDERS).default('internal'),
   GOOGLE_CALENDAR_ENABLED: flag,
@@ -68,18 +67,27 @@ function withoutEmptyValues(env: Record<string, string | undefined>) {
  * Rules that only apply to production live in `startup.ts`.
  */
 export function parseConfig(env: Record<string, string | undefined>): AppConfig {
+  const problems: string[] = [];
+  let demoMode = false;
+  try {
+    demoMode = parseDemoMode(env.DEMO_MODE);
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    problems.push(...error.problems);
+  }
+
   const parsed = envSchema.safeParse(withoutEmptyValues(env));
   if (!parsed.success) {
-    throw new ConfigError(
-      parsed.error.issues.map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`),
+    problems.push(
+      ...parsed.error.issues.map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`),
     );
   }
+  if (!parsed.success || problems.length > 0) throw new ConfigError(problems);
   const e = parsed.data;
   const calendarProvider: CalendarProviderName =
     e.GOOGLE_CALENDAR_ENABLED || e.CALENDAR_PROVIDER === 'google' ? 'google' : 'internal';
 
-  const problems: string[] = [];
-  if (e.DEMO_MODE) {
+  if (demoMode) {
     if (e.MESSAGING_PROVIDER !== 'demo') {
       problems.push('Com DEMO_MODE=true, MESSAGING_PROVIDER precisa ser "demo".');
     }
@@ -104,7 +112,7 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     appBaseUrl: e.APP_BASE_URL,
     sessionSecret: e.SESSION_SECRET,
     encryptionKey: e.ENCRYPTION_KEY,
-    demoMode: e.DEMO_MODE,
+    demoMode,
     messagingProvider: e.MESSAGING_PROVIDER,
     calendarProvider,
     meetingLinkProvider: e.MEETING_LINK_PROVIDER,
@@ -133,10 +141,22 @@ export function resetConfigCache(): void {
 }
 
 /**
- * Non-throwing read of DEMO_MODE, for places that may render at build time
- * (layout, robots) where the full config is not available.
+ * The only reader of DEMO_MODE. Unset or empty means "false"; any value other than
+ * exactly "true" or "false" is refused, so a typo can never half-enable the demo.
  */
-export function isDemoModeFromEnv(): boolean {
-  const value = process.env.DEMO_MODE?.trim().toLowerCase();
-  return value === 'true' || value === '1';
+export function parseDemoMode(value: string | undefined): boolean {
+  if (value === undefined || value === '') return false;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new ConfigError([
+    `DEMO_MODE precisa ser "true" ou "false" (recebido ${JSON.stringify(value)}).`,
+  ]);
+}
+
+/**
+ * DEMO_MODE from the process environment, for code that may render at build time
+ * (layout, robots) where the rest of the config is not available. Same rule as parseConfig.
+ */
+export function demoModeFromEnv(): boolean {
+  return parseDemoMode(process.env.DEMO_MODE);
 }
