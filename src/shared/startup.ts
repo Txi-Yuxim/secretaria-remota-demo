@@ -1,0 +1,49 @@
+import { isTwoFactorAvailable } from '@/modules/auth/two-factor';
+import { ConfigError, getConfig, type AppConfig } from './config/env';
+import { decodeEncryptionKey } from './crypto';
+
+/** Placeholder values that must never reach production. `.env.example` ships with empty values. */
+const EXAMPLE_VALUES = new Set([
+  'change-me',
+  'changeme',
+  'troque-me',
+  'secret',
+  'example',
+  'exemplo',
+]);
+
+function looksLikeExample(value: string): boolean {
+  return value.trim() === '' || EXAMPLE_VALUES.has(value.trim().toLowerCase());
+}
+
+export function startupProblems(
+  config: AppConfig,
+  options: { twoFactorAvailable: boolean },
+): string[] {
+  const problems: string[] = [];
+
+  if (looksLikeExample(config.sessionSecret) || config.sessionSecret.length < 32) {
+    problems.push('SESSION_SECRET precisa ser um valor aleatório com pelo menos 32 caracteres.');
+  }
+  if (looksLikeExample(config.encryptionKey) || !decodeEncryptionKey(config.encryptionKey)) {
+    problems.push('ENCRYPTION_KEY precisa ser 32 bytes aleatórios em base64.');
+  }
+
+  if (!config.demoMode) {
+    if (!options.twoFactorAvailable) {
+      problems.push('Com DEMO_MODE=false o 2FA é obrigatório, e ele ainda não está disponível.');
+    }
+    if (config.messagingProvider === 'demo') {
+      problems.push('Com DEMO_MODE=false, MESSAGING_PROVIDER não pode ser "demo".');
+    }
+  }
+  return problems;
+}
+
+/** Called once when the server starts (instrumentation.ts). Throws if the config is unsafe. */
+export function assertSafeStartup(): AppConfig {
+  const config = getConfig();
+  const problems = startupProblems(config, { twoFactorAvailable: isTwoFactorAvailable() });
+  if (problems.length > 0) throw new ConfigError(problems);
+  return config;
+}
