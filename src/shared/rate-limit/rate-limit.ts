@@ -1,4 +1,4 @@
-import { lt, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import { hmacHex } from '../crypto';
 import { getDb } from '../db/client';
 import type { DbOrTx } from '../db/types';
@@ -13,6 +13,8 @@ export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSeconds: number;
+  /** Start of the window the hit was counted in; pass it to `refundRateLimit`. */
+  windowStart: Date;
 }
 
 /** Builds a key that never stores the raw value (IP, e-mail). */
@@ -42,7 +44,24 @@ export async function consumeRateLimit(
     allowed: count <= rule.limit,
     remaining: Math.max(0, rule.limit - count),
     retryAfterSeconds: Math.ceil((windowStart.getTime() + windowMs - now.getTime()) / 1000),
+    windowStart,
   };
+}
+
+/**
+ * Takes back one hit counted by `consumeRateLimit`, for limits that should only count
+ * failures (e.g. a successful login). Counting first and refunding later keeps the limit
+ * exact under concurrent requests.
+ */
+export async function refundRateLimit(
+  key: string,
+  windowStart: Date,
+  db: DbOrTx = getDb(),
+): Promise<void> {
+  await db
+    .update(rateLimits)
+    .set({ count: sql`greatest(${rateLimits.count} - 1, 0)` })
+    .where(and(eq(rateLimits.key, key), eq(rateLimits.windowStart, windowStart)));
 }
 
 /** Deletes counters whose window started before `before`. Called by maintenance jobs. */

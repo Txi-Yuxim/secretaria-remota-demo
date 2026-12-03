@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getDb } from '../db/client';
-import { consumeRateLimit, pruneRateLimits, rateLimitKey } from './rate-limit';
+import { consumeRateLimit, pruneRateLimits, rateLimitKey, refundRateLimit } from './rate-limit';
 import { rateLimits } from './schema';
 
 const rule = { limit: 2, windowSeconds: 60 };
@@ -24,6 +24,18 @@ describe('postgres rate limit', () => {
     await Promise.all(Array.from({ length: 10 }, () => consumeRateLimit('burst', rule, t0)));
     const [row] = await getDb().select({ count: rateLimits.count }).from(rateLimits);
     expect(row?.count).toBe(10);
+  });
+
+  it('refund gives one hit back, never below zero, only in its own window', async () => {
+    const first = await consumeRateLimit('r', rule, t0);
+    await consumeRateLimit('r', rule, t0);
+    await refundRateLimit('r', first.windowStart);
+    expect(await consumeRateLimit('r', rule, t0)).toMatchObject({ allowed: true, remaining: 0 });
+
+    await refundRateLimit('r', new Date('2026-12-03T11:00:00Z'));
+    for (let i = 0; i < 5; i++) await refundRateLimit('r', first.windowStart);
+    const [row] = await getDb().select({ count: rateLimits.count }).from(rateLimits);
+    expect(row?.count).toBe(0);
   });
 
   it('keys never contain the raw value', () => {

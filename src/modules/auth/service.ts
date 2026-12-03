@@ -4,7 +4,7 @@ import type { AppConfig } from '@/shared/config/env';
 import { randomToken, sha256Hex } from '@/shared/crypto';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
-import { consumeRateLimit, rateLimitKey } from '@/shared/rate-limit/rate-limit';
+import { consumeRateLimit, rateLimitKey, refundRateLimit } from '@/shared/rate-limit/rate-limit';
 import { hashPassword, verifyPassword } from './password';
 import { sessions, users, type UserRole } from './schema';
 import { isTwoFactorRequired } from './two-factor';
@@ -56,7 +56,10 @@ export async function loginWithPassword(
   db: DbOrTx = getDb(),
 ): Promise<LoginResult> {
   const email = normalizeEmail(input.email);
+  const emailKey = rateLimitKey('login:email', email, config.sessionSecret);
 
+  // The IP limit counts every attempt. The e-mail limit only counts failures: a successful
+  // login gives its hit back below, so many people using the same (demo) account are not locked out.
   const [byIp, byEmail] = [
     await consumeRateLimit(
       rateLimitKey('login:ip', input.ip, config.sessionSecret),
@@ -64,12 +67,7 @@ export async function loginWithPassword(
       input.now,
       db,
     ),
-    await consumeRateLimit(
-      rateLimitKey('login:email', email, config.sessionSecret),
-      LOGIN_LIMITS.perEmail,
-      input.now,
-      db,
-    ),
+    await consumeRateLimit(emailKey, LOGIN_LIMITS.perEmail, input.now, db),
   ];
   if (!byIp.allowed || !byEmail.allowed) {
     await recordAudit(
@@ -100,6 +98,8 @@ export async function loginWithPassword(
     );
     return { ok: false, reason: 'invalid_credentials' };
   }
+
+  await refundRateLimit(emailKey, byEmail.windowStart, db);
 
   if (isTwoFactorRequired(config)) {
     // TOTP verification arrives in M0; production refuses to start until then.

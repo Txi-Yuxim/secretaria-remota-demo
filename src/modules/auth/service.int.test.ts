@@ -107,6 +107,28 @@ describe('password login', () => {
     expect(afterWindow.ok).toBe(true);
   });
 
+  it('does not count successful logins toward the e-mail limit (shared demo account)', async () => {
+    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
+    for (let i = 0; i < LOGIN_LIMITS.perEmail.limit * 3; i++) {
+      const result = await loginWithPassword(
+        { email: 'a@example.com', password, ip: `visitor-${i}`, now },
+        demoConfig,
+      );
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it('still counts the failures that come between successful logins', async () => {
+    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
+    const attempt = (pw: string, i: number) =>
+      loginWithPassword({ email: 'a@example.com', password: pw, ip: `ip-${i}`, now }, demoConfig);
+    for (let i = 0; i < LOGIN_LIMITS.perEmail.limit; i++) {
+      expect((await attempt(password, i)).ok).toBe(true);
+      await attempt('nope', i);
+    }
+    await expect(attempt(password, 99)).resolves.toEqual({ ok: false, reason: 'rate_limited' });
+  });
+
   it('demands the second factor outside demo mode and creates no session', async () => {
     await createUser({ email: 'a@example.com', name: 'A', role: 'owner', password });
     const result = await loginWithPassword(
