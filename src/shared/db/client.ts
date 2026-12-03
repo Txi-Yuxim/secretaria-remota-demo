@@ -5,7 +5,7 @@ import * as schema from './schema';
 
 export type Database = NodePgDatabase<typeof schema>;
 
-/** Small pool: serverless instances multiply connections (see CLAUDE.md, risk 2). */
+/** Small pool: each serverless instance opens its own connections, and free Postgres plans allow few. */
 const POOL_MAX = 5;
 
 let pool: Pool | undefined;

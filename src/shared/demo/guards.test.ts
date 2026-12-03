@@ -6,7 +6,7 @@ describe('demo guards', () => {
     expect(isDemoSafePhone(phone)).toBe(true);
   });
 
-  it.each(['+5511987654321', '+55009000', '5500900000000', '+5500900000000000', '+1 555 0100'])(
+  it.each(['+5511000000000', '+55009000', '5500900000000', '+5500900000000000', '+1 555 0100'])(
     'rejects phone %s',
     (phone) => {
       expect(isDemoSafePhone(phone)).toBe(false);
