@@ -25,6 +25,11 @@ export function startupProblems(
   if (looksLikeExample(config.sessionSecret) || config.sessionSecret.length < 32) {
     problems.push('SESSION_SECRET precisa ser um valor aleatório com pelo menos 32 caracteres.');
   }
+  if (looksLikeExample(config.rateLimitSecret) || config.rateLimitSecret.length < 32) {
+    problems.push('RATE_LIMIT_SECRET precisa ser um valor aleatório com pelo menos 32 caracteres.');
+  } else if (config.rateLimitSecret === config.sessionSecret) {
+    problems.push('RATE_LIMIT_SECRET precisa ser diferente de SESSION_SECRET.');
+  }
   if (looksLikeExample(config.encryptionKey) || !decodeEncryptionKey(config.encryptionKey)) {
     problems.push('ENCRYPTION_KEY precisa ser 32 bytes aleatórios em base64.');
   }

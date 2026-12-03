@@ -13,8 +13,8 @@ import {
   SESSION_TTL_HOURS,
 } from './service';
 
-const demoConfig = { demoMode: true, sessionSecret: 'x'.repeat(32) };
-const productionConfig = { demoMode: false, sessionSecret: 'x'.repeat(32) };
+const demoConfig = { demoMode: true, rateLimitSecret: 'x'.repeat(32) };
+const productionConfig = { demoMode: false, rateLimitSecret: 'x'.repeat(32) };
 const now = new Date('2026-12-03T12:00:00Z');
 const password = 'uma senha longa de teste';
 

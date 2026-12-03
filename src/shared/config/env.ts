@@ -22,6 +22,7 @@ const envSchema = z.object({
   APP_BASE_URL: z.url(),
   SESSION_SECRET: z.string().default(''),
   ENCRYPTION_KEY: z.string().default(''),
+  RATE_LIMIT_SECRET: z.string().default(''),
   MESSAGING_PROVIDER: z.enum(MESSAGING_PROVIDERS),
   CALENDAR_PROVIDER: z.enum(CALENDAR_PROVIDERS).default('internal'),
   GOOGLE_CALENDAR_ENABLED: flag,
@@ -39,6 +40,8 @@ export interface AppConfig {
   appBaseUrl: string;
   sessionSecret: string;
   encryptionKey: string;
+  /** HMAC key for rate-limit counters. Separate from SESSION_SECRET on purpose. */
+  rateLimitSecret: string;
   demoMode: boolean;
   messagingProvider: MessagingProviderName;
   calendarProvider: CalendarProviderName;
@@ -112,6 +115,7 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     appBaseUrl: e.APP_BASE_URL,
     sessionSecret: e.SESSION_SECRET,
     encryptionKey: e.ENCRYPTION_KEY,
+    rateLimitSecret: e.RATE_LIMIT_SECRET,
     demoMode,
     messagingProvider: e.MESSAGING_PROVIDER,
     calendarProvider,

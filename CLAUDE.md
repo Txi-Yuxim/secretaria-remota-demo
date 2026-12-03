@@ -201,7 +201,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 
-`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` aceita só `true` ou `false` (ausente ou vazio vale `false`); qualquer outro valor faz o app recusar subir. A faixa de aviso e o `noindex` leem o mesmo valor.
+`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` aceita só `true` ou `false` (ausente ou vazio vale `false`); qualquer outro valor faz o app recusar subir. A faixa de aviso e o `noindex` leem o mesmo valor.
 
 ## 14. Decisões em aberto
 
@@ -215,7 +215,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Formato do CSV de importação da agenda atual. Será documentado em `docs/csv-import.md`.
 - Decidido (D0): Node 26 LTS (suportado pela Vercel) em `.nvmrc`, `engines`, CI e Docker. TypeScript 6.0 e ESLint 9, porque `eslint-config-next` ainda não aceita TypeScript 7 nem ESLint 10. Postgres 19 na CI e no Docker, igual ao local.
 - Decidido (D0): senha com argon2id nativo do Node (sem dependência). Sessão guardada no banco (só o hash do token), cookie `HttpOnly`, `SameSite=Lax`, validade de 12 horas. Login limitado por e-mail (5 tentativas em 15 min) e por IP (30 em 15 min).
-- Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC, sem IP nem e-mail em claro. Sem Redis.
+- Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC (segredo próprio, `RATE_LIMIT_SECRET`, diferente de `SESSION_SECRET`), sem IP nem e-mail em claro. Sem Redis.
 - Decidido (D0): enquanto o 2FA por TOTP não existir (M0), o app recusa subir com `DEMO_MODE=false`.
 - Decidido: com `DEMO_MODE=true`, só aceitar telefone com DDD 00 (`+5500` + 8 ou 9 dígitos) e e-mail em domínio reservado para exemplos (RFC 2606: `example.com`, `example.net`, `example.org` e `*.example`). `exemplo.com` não é reservado e não serve.
 - Decidido: os botões "Avançar o tempo" e "Restaurar demonstração" têm limite de requisições e um intervalo mínimo entre usos.
@@ -244,7 +244,7 @@ Objetivo: mostrar o produto funcionando em um endereço público, de graça, sem
 2. Nada de recurso exclusivo de Vercel, Neon ou Supabase no código de negócio. Se precisar de algo da Vercel (por exemplo o cron), isolar em um arquivo de configuração de implantação.
 3. Manter desde o D0 um `Dockerfile` e um `docker-compose.prod.yml` que funcionem, e construir a imagem na integração contínua. Eles não são usados na demonstração, mas provam que o mesmo código sobe num servidor comum.
 4. Migrações de banco versionadas, que rodam do zero em qualquer Postgres.
-5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`, ou existir no banco algum usuário fictício do seed. Com `DEMO_MODE=false`, o seed se recusa a rodar e o login recusa os usuários fictícios. Tudo isso tem teste.
+5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET`, `RATE_LIMIT_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`, ou existir no banco algum usuário fictício do seed. Com `DEMO_MODE=false`, o seed se recusa a rodar e o login recusa os usuários fictícios. Tudo isso tem teste.
 
 ## 16. Migração da demonstração para produção
 

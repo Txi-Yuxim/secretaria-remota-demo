@@ -100,6 +100,7 @@ jobs:
             -e DATABASE_URL="$SMOKE_DB" -e APP_BASE_URL=http://localhost:3000 \
             -e DEMO_MODE=true -e MESSAGING_PROVIDER=demo \
             -e SESSION_SECRET="$(openssl rand -base64 32)" \
+            -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)" \
             -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
             secretaria-app
           for i in $(seq 1 30); do
@@ -114,6 +115,7 @@ jobs:
             -e PORT=3001 -e DATABASE_URL="$SMOKE_DB" \
             -e APP_BASE_URL=https://app.example.com -e DEMO_MODE=false -e MESSAGING_PROVIDER=email \
             -e SESSION_SECRET="$(openssl rand -base64 32)" \
+            -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)" \
             -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
             secretaria-app
           sleep 10

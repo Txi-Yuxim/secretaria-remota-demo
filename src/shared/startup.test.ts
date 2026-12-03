@@ -5,6 +5,7 @@ import { startupProblems } from './startup';
 
 const strong = {
   SESSION_SECRET: randomBytes(32).toString('base64'),
+  RATE_LIMIT_SECRET: randomBytes(32).toString('base64'),
   ENCRYPTION_KEY: randomBytes(32).toString('base64'),
 };
 const base = {
@@ -55,8 +56,22 @@ describe('startupProblems', () => {
     },
   );
 
+  it.each(['', 'change-me', 'short'])('refuses RATE_LIMIT_SECRET=%j', (value) => {
+    const config = { ...production, rateLimitSecret: value };
+    expect(startupProblems(config, { twoFactorAvailable: true })).toEqual([
+      expect.stringContaining('RATE_LIMIT_SECRET'),
+    ]);
+  });
+
+  it('refuses a RATE_LIMIT_SECRET equal to SESSION_SECRET', () => {
+    const config = { ...production, rateLimitSecret: production.sessionSecret };
+    expect(startupProblems(config, { twoFactorAvailable: true })).toEqual([
+      expect.stringContaining('diferente de SESSION_SECRET'),
+    ]);
+  });
+
   it('also refuses empty secrets in demo mode', () => {
-    const config = { ...demo, sessionSecret: '', encryptionKey: '' };
-    expect(startupProblems(config, { twoFactorAvailable: false })).toHaveLength(2);
+    const config = { ...demo, sessionSecret: '', rateLimitSecret: '', encryptionKey: '' };
+    expect(startupProblems(config, { twoFactorAvailable: false })).toHaveLength(3);
   });
 });

@@ -14,6 +14,7 @@ export function loadTestEnv(): void {
   process.env.MESSAGING_PROVIDER ??= 'demo';
   // Throwaway values generated per run; never real secrets.
   process.env.SESSION_SECRET ??= randomBytes(32).toString('base64');
+  process.env.RATE_LIMIT_SECRET ??= randomBytes(32).toString('base64');
   process.env.ENCRYPTION_KEY ??= randomBytes(32).toString('base64');
 
   assertTestDatabase(process.env.DATABASE_URL);

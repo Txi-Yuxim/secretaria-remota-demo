@@ -52,17 +52,17 @@ let dummyHash: Promise<string> | undefined;
 
 export async function loginWithPassword(
   input: { email: string; password: string; ip: string; now: Date },
-  config: Pick<AppConfig, 'demoMode' | 'sessionSecret'>,
+  config: Pick<AppConfig, 'demoMode' | 'rateLimitSecret'>,
   db: DbOrTx = getDb(),
 ): Promise<LoginResult> {
   const email = normalizeEmail(input.email);
-  const emailKey = rateLimitKey('login:email', email, config.sessionSecret);
+  const emailKey = rateLimitKey('login:email', email, config.rateLimitSecret);
 
   // The IP limit counts every attempt. The e-mail limit only counts failures: a successful
   // login gives its hit back below, so many people using the same (demo) account are not locked out.
   const [byIp, byEmail] = [
     await consumeRateLimit(
-      rateLimitKey('login:ip', input.ip, config.sessionSecret),
+      rateLimitKey('login:ip', input.ip, config.rateLimitSecret),
       LOGIN_LIMITS.perIp,
       input.now,
       db,

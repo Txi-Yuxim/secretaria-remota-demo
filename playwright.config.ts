@@ -33,6 +33,7 @@ export default defineConfig({
       DEMO_MODE: process.env.DEMO_MODE!,
       MESSAGING_PROVIDER: process.env.MESSAGING_PROVIDER!,
       SESSION_SECRET: process.env.SESSION_SECRET!,
+      RATE_LIMIT_SECRET: process.env.RATE_LIMIT_SECRET!,
       ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
       NEXT_TELEMETRY_DISABLED: '1',
     },

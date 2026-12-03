@@ -18,7 +18,7 @@ describe('demo seed', () => {
     for (const demoUser of Object.values(DEMO_USERS)) {
       const result = await loginWithPassword(
         { email: demoUser.email, password: demoUser.password, ip: 'ip', now: new Date() },
-        { demoMode: true, sessionSecret: 'x'.repeat(32) },
+        { demoMode: true, rateLimitSecret: 'x'.repeat(32) },
       );
       expect(result.ok).toBe(true);
     }
