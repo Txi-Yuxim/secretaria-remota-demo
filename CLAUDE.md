@@ -181,11 +181,22 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Commits pequenos, mensagem no padrão `tipo: resumo` (por exemplo `feat: slot conflict constraint`).
 - Não adicionar dependência pesada sem necessidade; justificar em uma linha no commit.
 - Interface em pt-BR, acessível, usável com o celular numa mão; textos curtos e claros para pacientes, sem jargão.
-- Comandos (preencher quando o projeto for criado): `install`, `dev`, `test`, `lint`, `typecheck`, `db:migrate`, `db:seed`, `e2e`.
+- Comandos (npm):
+  - `npm install` – dependências.
+  - `npm run dev` – servidor de desenvolvimento (lê `.env.local`).
+  - `npm test` – Vitest: unidade e integração. `npm run test:unit` roda só a unidade, sem banco.
+  - `npm run lint` – ESLint e Prettier. `npm run format` corrige a formatação.
+  - `npm run typecheck` – `tsc --noEmit`.
+  - `npm run db:generate` – gera uma migração SQL a partir dos schemas (`src/modules/*/schema.ts`).
+  - `npm run db:migrate` – aplica as migrações no `DATABASE_URL` do `.env.local`.
+  - `npm run db:seed` – cria os dados fictícios; só roda com `DEMO_MODE=true`.
+  - `npm run e2e` – Playwright.
+- Ambiente local: PostgreSQL instalado no Windows, sem Docker. Bancos `secretaria_dev` (em `.env.local`) e `secretaria_test` (em `.env.test`). Testes de integração e e2e recusam qualquer banco cujo nome não termine em `_test`, e recriam o banco de teste do zero a cada execução. Docker (`Dockerfile`, `docker-compose.prod.yml`) é validado só na CI.
+- Testes leves: Vitest com um worker; Playwright só com Chromium, headless, um worker.
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 
-`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`).
+`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` vale `false` quando ausente.
 
 ## 14. Decisões em aberto
 
@@ -196,7 +207,13 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Textos aprovados pela médica: perguntas frequentes, mensagem de urgência, política de privacidade e termo de consentimento.
 - Quem recebe e responde os repasses (médica, secretária ou os dois).
 - Acordo escrito sobre manutenção, responsabilidade e LGPD entre desenvolvedor e médica.
-- Formato do CSV de importação da agenda atual.
+- Formato do CSV de importação da agenda atual. Será documentado em `docs/csv-import.md`.
+- Decidido (D0): Node 26 LTS (suportado pela Vercel) em `.nvmrc`, `engines`, CI e Docker. TypeScript 6.0 e ESLint 9, porque `eslint-config-next` ainda não aceita TypeScript 7 nem ESLint 10. Postgres 19 na CI e no Docker, igual ao local.
+- Decidido (D0): senha com argon2id nativo do Node (sem dependência). Sessão guardada no banco (só o hash do token), cookie `HttpOnly`, `SameSite=Lax`, validade de 12 horas. Login limitado por e-mail (5 tentativas em 15 min) e por IP (30 em 15 min).
+- Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC, sem IP nem e-mail em claro. Sem Redis.
+- Decidido (D0): enquanto o 2FA por TOTP não existir (M0), o app recusa subir com `DEMO_MODE=false`.
+- Decidido: com `DEMO_MODE=true`, só aceitar telefone com DDD 00 (`+5500` + 8 ou 9 dígitos) e e-mail em domínio reservado para exemplos (RFC 2606: `example.com`, `example.net`, `example.org` e `*.example`). `exemplo.com` não é reservado e não serve.
+- Decidido: os botões "Avançar o tempo" e "Restaurar demonstração" têm limite de requisições e um intervalo mínimo entre usos.
 - Decidido: nome público **Secretária Remota (DEMO)**, repositório `secretaria-remota-demo`. Usar esse nome na interface, no manifesto do PWA e no README. Nunca usar o nome nem os dados da médica.
 - Licença do repositório público: ainda não escolhida. Não adicionar licença sem perguntar.
 
