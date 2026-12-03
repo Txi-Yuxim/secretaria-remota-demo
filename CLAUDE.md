@@ -40,7 +40,7 @@ Este arquivo é a fonte de verdade do projeto. Se uma decisão mudar, atualize e
 4. **Mensagem de urgência.** Se a conversa indicar risco (palavras-chave configuráveis), responder com texto fixo aprovado pela médica (SAMU 192, CVV 188) e notificar a médica na hora. O texto fica em configuração, não no código.
 5. **Humano no controle.** Todo atendimento automático tem repasse para humano, com notificação, e a médica ou a secretária pode assumir qualquer conversa.
 6. **Segredos nunca no repositório.** Tudo em variáveis de ambiente; manter `.env.example` sem valores reais.
-7. **Em desenvolvimento, nunca enviar mensagem a número que não esteja em uma lista permitida** (`DEV_ALLOWED_RECIPIENTS`).
+7. **Em desenvolvimento, nunca enviar mensagem a número que não esteja em uma lista permitida** (`DEV_ALLOWED_RECIPIENTS`). Hoje a lista liga por `NODE_ENV`, que vale `production` em todo build; no D3, antes de qualquer provedor real, ela passa a ligar por configuração explícita.
 8. **Não inventar regra fiscal, jurídica ou de LGPD.** Quando houver dúvida, deixar configurável, registrar em "Decisões em aberto" e perguntar.
 9. **No modo demonstração nenhuma mensagem real sai, nunca**, e nenhum dado real é aceito ou guardado (ver seção 15).
 
@@ -155,7 +155,7 @@ Trabalhar nesta ordem. Cada marco termina com testes passando e uma demonstraç�
 - **D0 – Base:** projeto, CI, migrações, `.env.example`, autenticação com papéis e log de auditoria, `DEMO_MODE`, interfaces de adaptadores com os provedores `internal` e `demo`.
 - **D1 – Agenda:** tipos de consulta, disponibilidade e exceções, CRUD de consultas, visão de dia e semana, restrição contra dupla marcação, importação por CSV, tabela `settings` mínima com as regras de agenda (sem tela).
 - **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado, validação de origem nas rotas de API públicas, tela de configurações.
-- **D3 – Lembretes simulados:** `scheduled_jobs` gravados na mesma transação da consulta (outbox), `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo".
+- **D3 – Lembretes simulados:** `scheduled_jobs` gravados na mesma transação da consulta (outbox), `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo", lista de destinatários permitidos ligada por configuração explícita (não por `NODE_ENV`), job de limpeza de sessões vencidas e de contadores antigos de `rate_limits`.
 - **D4 – Simulador de WhatsApp:** tela de conversa que fala com o mesmo módulo do chatbot (FAQ, agendar, remarcar, cancelar, repasse para humano, mensagem de urgência).
 - **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`.
 
@@ -250,7 +250,7 @@ Objetivo: mostrar o produto funcionando em um endereço público, de graça, sem
 
 Manter `docs/MIGRATION.md` atualizado desde o D5, com este roteiro:
 1. Contas no nome da médica: domínio, servidor VPS no Brasil, e-mail, conta do WhatsApp (e Google, se ligado).
-2. Subir com `docker-compose.prod.yml` no servidor, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.**
+2. Subir com `docker-compose.prod.yml` no servidor, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.** O IP do cliente (limites de login) vem de `X-Forwarded-For`: só o proxy (Caddy) pode falar com o app, a porta do app não fica exposta, e o proxy é o único confiável para esse cabeçalho (registrar em `docs/MIGRATION.md`).
 3. Definir as variáveis de produção: `DEMO_MODE=false`, `JOBS_DRIVER=worker`, provedores reais, chaves novas e fortes.
 4. Ligar o 2FA, criar os usuários reais (médica e secretária) e apagar os usuários fictícios.
 5. Cadastrar tipos de consulta, horários, textos aprovados (FAQ, urgência, política de privacidade, consentimento) e importar a agenda real por CSV.
