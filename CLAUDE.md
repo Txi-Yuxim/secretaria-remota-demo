@@ -185,6 +185,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Commits pequenos, mensagem no padrão `tipo: resumo` (por exemplo `feat: slot conflict constraint`).
 - Não adicionar dependência pesada sem necessidade; justificar em uma linha no commit.
 - Interface em pt-BR, acessível, usável com o celular numa mão; textos curtos e claros para pacientes, sem jargão.
+- Autorização no painel: a checagem no layout não basta (o Next.js pode renderizar uma página sem rodar o layout). Toda página, rota e server action do painel que lê ou altera dados chama `requireUser` (com os papéis permitidos) por conta própria; um teste confere as páginas e rotas.
 - Comandos (npm):
   - `npm install` – dependências.
   - `npm run dev` – servidor de desenvolvimento (lê `.env.local`).
