@@ -1,0 +1,238 @@
+# CLAUDE.md – Secretária remota para consultório médico
+
+Aplicativo web (PWA) que funciona como secretária remota de uma médica com consultório: agenda, agendamento online, lembretes, confirmação/remarcação e atendimento de dúvidas frequentes por WhatsApp. Idioma da interface e das mensagens: português do Brasil (pt-BR). Idioma do código, commits e nomes de variáveis: inglês.
+
+Este arquivo é a fonte de verdade do projeto. Se uma decisão mudar, atualize este arquivo no mesmo commit.
+
+**Estado atual: construir primeiro SOMENTE o modo demonstração, com custo zero.** Leia a seção 15 antes de começar. A demonstração é feita para ser publicada no portfólio e para virar a versão de produção da médica sem reescrever nada (seção 16). As seções 1 a 14 descrevem o produto completo e valem para os dois modos; onde falarem de produção (WhatsApp real, Google Agenda, backup, servidor), isso fica para depois da demonstração.
+
+## 1. Contexto
+
+- Projeto gratuito feito para uma médica com consultório, que será a dona de todas as contas (domínio, servidor, WhatsApp, Google). O desenvolvedor opera o sistema para ela.
+- Ela é a controladora dos dados dos pacientes perante a LGPD; o desenvolvedor é operador.
+- Dados de paciente são dados de saúde. Tratar tudo como sensível.
+- O sistema precisa ser **versátil**: funcionar sozinho, e ter integrações (Google Agenda, WhatsApp) que podem ser ligadas, desligadas ou trocadas sem quebrar o resto.
+- O sistema precisa ser **web (PWA)**. Não criar app nativo nem publicar em App Store ou Google Play.
+- O mesmo código roda em dois modos: **demonstração** (gratuita, dados fictícios, nada sai para fora) e **produção** (dados reais). A troca é por configuração (`DEMO_MODE`), nunca por um segundo código.
+
+## 2. Escopo
+
+### Dentro (fase 1: secretária remota)
+1. Agenda interna editável pela médica e pela secretária.
+2. Página pública de agendamento online.
+3. Cadastro mínimo de pacientes com registro de consentimento.
+4. Lembretes automáticos, com confirmação, remarcação e cancelamento por link.
+5. Lista de espera.
+6. Atendimento de dúvidas frequentes por WhatsApp, com repasse para uma pessoa.
+7. Painel: agenda do dia, confirmações pendentes, faltas, mensagens que precisam de resposta humana.
+8. Consulta online (link de videochamada em cada consulta).
+9. Importação da agenda atual (planilha CSV) e, se ligado, do Google Agenda.
+
+### Fora (não implementar agora; só deixar ganchos)
+- Emissão de notas fiscais, pagamentos (Pix/cartão), prontuário, receitas, atestados, escalas clínicas, convênios/TISS, portal do paciente. Ver seção 11.
+- Qualquer dado clínico: diagnóstico, queixa, medicação, anotações de consulta. **Nunca armazenar.** O campo de motivo da consulta não existe.
+
+## 3. Regras inegociáveis
+
+1. **Sem dado clínico.** Só dados cadastrais e de agenda.
+2. **Mensagens discretas.** Lembretes e confirmações dizem só data, hora, nome da profissional, local ou link. Nunca especialidade, motivo ou qualquer pista clínica.
+3. **O chatbot nunca dá orientação clínica.** Só responde perguntas frequentes com textos aprovados pela médica. Qualquer coisa fora disso vai para uma pessoa.
+4. **Mensagem de urgência.** Se a conversa indicar risco (palavras-chave configuráveis), responder com texto fixo aprovado pela médica (SAMU 192, CVV 188) e notificar a médica na hora. O texto fica em configuração, não no código.
+5. **Humano no controle.** Todo atendimento automático tem repasse para humano, com notificação, e a médica ou a secretária pode assumir qualquer conversa.
+6. **Segredos nunca no repositório.** Tudo em variáveis de ambiente; manter `.env.example` sem valores reais.
+7. **Em desenvolvimento, nunca enviar mensagem a número que não esteja em uma lista permitida** (`DEV_ALLOWED_RECIPIENTS`).
+8. **Não inventar regra fiscal, jurídica ou de LGPD.** Quando houver dúvida, deixar configurável, registrar em "Decisões em aberto" e perguntar.
+9. **No modo demonstração nenhuma mensagem real sai, nunca**, e nenhum dado real é aceito ou guardado (ver seção 15).
+
+## 4. Stack (padrão; troque antes de começar se preferir)
+
+| Peça | Escolha |
+|---|---|
+| Linguagem | TypeScript em modo estrito |
+| Aplicação | Next.js (App Router), um só projeto para painel, página pública e API |
+| Banco | PostgreSQL, acessado por driver Postgres padrão via `DATABASE_URL`. Proibido usar recurso exclusivo de Neon, Supabase ou Vercel (autenticação, storage, políticas deles etc.) |
+| ORM e migrações | Drizzle (ou Prisma), migrações versionadas |
+| Tarefas agendadas | Tabela `scheduled_jobs` + função `processDueJobs(now)`. Em produção, um worker chama a função a cada minuto (`FOR UPDATE SKIP LOCKED`); na demonstração, um endpoint protegido a chama (seção 15). Sem Redis e sem fila externa |
+| Autenticação | E-mail e senha com hash forte, sessão segura, 2FA por TOTP para usuários do painel |
+| Validação | Zod em toda entrada externa |
+| Testes | Vitest (unidade e integração), Playwright (fluxos principais) |
+| Estilo | Tailwind, mobile-first |
+| Execução | Docker Compose: app, postgres, proxy HTTPS (Caddy) |
+| Hospedagem | Demonstração: Vercel (plano gratuito) + Neon (Postgres gratuito), endereço `*.vercel.app`. Produção: VPS no Brasil com Docker Compose |
+| E-mail | Demonstração: nenhum envio real (caixa de saída simulada). Produção: SMTP via provedor de e-mail transacional |
+
+PWA: manifest, ícones, service worker simples, instalável no celular. Não depender de notificação push; os avisos vão por WhatsApp e e-mail.
+
+## 5. Arquitetura
+
+Monolito modular. Cada domínio fica em `src/modules/<nome>` com suas regras, acesso a dados e testes. Módulos conversam por **eventos de domínio** (por exemplo `appointment.created`, `appointment.cancelled`, `appointment.completed`), não por chamadas diretas. Assim, módulos futuros (notas fiscais, pagamentos, prontuário) se encaixam sem alterar os existentes.
+
+Módulos da fase 1: `auth`, `patients`, `scheduling`, `booking` (página pública), `notifications`, `messaging`, `chatbot`, `waitlist`, `calendar-sync`, `audit`, `settings`.
+
+### Adaptadores trocáveis (o que dá a versatilidade)
+
+Toda integração externa fica atrás de uma interface, escolhida por configuração.
+
+- **CalendarProvider**
+  - `internal`: padrão. A agenda do sistema é a fonte de verdade e funciona sem nenhuma conta externa.
+  - `google`: opcional (`GOOGLE_CALENDAR_ENABLED=true`). Envia as consultas ao Google Agenda dela e lê os horários ocupados para bloquear a agenda pública. Escopos mínimos. Se a integração cair ou for desligada, o sistema continua funcionando.
+- **MessagingProvider**
+  - `demo`: nunca envia nada; grava a mensagem em uma caixa de saída simulada visível na interface. Único provedor permitido com `DEMO_MODE=true`.
+  - `email`: disponível quando há SMTP configurado.
+  - `whatsapp-cloud`: API oficial da Meta, via provedor ou direto.
+  - `whatsapp-manual-link`: gera um link `wa.me` com a mensagem pronta para a secretária só tocar em enviar. Serve enquanto a API não está aprovada.
+  - Regra de envio: tentar o canal preferido do paciente, com fallback para o próximo.
+- **MeetingLinkProvider** (consulta online)
+  - `static`: um link fixo configurado.
+  - `google-meet`: cria um link por consulta via Google Agenda, quando o Google está ligado.
+  - `none`.
+
+Toda troca de provedor é só configuração (variáveis de ambiente e tela de configurações). Nenhum número de telefone, token ou ID de conta pode estar escrito no código.
+
+## 6. Modelo de dados inicial
+
+Datas e horas em UTC no banco; exibir em `America/Sao_Paulo`.
+
+- `users`: papel (`owner` = médica, `staff` = secretária), e-mail, hash de senha, segredo do 2FA.
+- `patients`: nome, telefone (E.164), e-mail, CPF (opcional, criptografado), canal preferido, criado em.
+- `consents`: paciente, finalidade, texto da política aceito, versão, data, origem.
+- `service_types`: nome, duração, modalidade (presencial ou online), preço (opcional), exibir preço (sim ou não), ativo.
+- `availability_rules`: dia da semana, hora inicial e final, tipo de consulta permitido, profissional.
+- `availability_exceptions`: bloqueios e dias extras (férias, congressos).
+- `appointments`: paciente, tipo, início, fim, modalidade, link da consulta, status (`scheduled`, `confirmed`, `cancelled`, `completed`, `no_show`), origem (`public`, `panel`, `import`, `google`), id externo do Google (opcional).
+- `waitlist_entries`: paciente, tipo, janela desejada, status.
+- `message_templates`: chave, canal, texto, id do modelo aprovado na Meta, status.
+- `message_log`: paciente, canal, direção, modelo, status de entrega, id externo, erro.
+- `conversations` e `handoffs`: conversa de WhatsApp, estado (`bot`, `waiting_human`, `human`), quem assumiu.
+- `faq_entries`: pergunta, palavras-chave, resposta aprovada, ativo.
+- `settings`: regras de agenda e configurações editáveis pela médica.
+- `audit_log`: quem, o quê, quando, em qual registro (acesso e alteração de dados de paciente).
+- `scheduled_jobs`: tipo, dados, quando executar, status, tentativas, chave de idempotência.
+
+**Dupla marcação é proibida no nível do banco:** restrição de exclusão (`EXCLUDE USING gist` sobre intervalo de tempo do profissional, ignorando consultas canceladas), mais transação ao reservar. Teste de concorrência obrigatório.
+
+## 7. Regras de negócio
+
+- Horários livres = regras de disponibilidade − exceções − consultas ativas − (se Google ligado) horários ocupados no Google.
+- Configuráveis pela médica: antecedência mínima para marcar, antecedência máxima, intervalo entre consultas, prazo para cancelar ou remarcar sem custo, quantidade de remarcações permitidas.
+- Link seguro por consulta (token assinado e com validade) para confirmar, remarcar ou cancelar sem login.
+- Lembretes: um na véspera (horário configurável) e outro algumas horas antes (configurável). Paciente que não confirma aparece como pendente no painel.
+- Cancelamento libera o horário e dispara a lista de espera (oferta ao primeiro da fila, com prazo para aceitar).
+- Falta (`no_show`) é marcada manualmente pela equipe e entra nos relatórios.
+- Página pública: limite de requisições por IP, campo armadilha contra robôs e validação de telefone. Não mostrar dados de outros pacientes em nenhuma hipótese.
+
+## 8. WhatsApp e atendimento
+
+- Usar a API oficial (Cloud API). Mensagens iniciadas pela clínica só com **modelos aprovados**; texto livre só dentro da janela de 24 horas depois de o paciente escrever.
+- Cada mensagem enviada tem custo; registrar no `message_log` e evitar mensagens duplicadas (chave de idempotência por consulta e tipo de lembrete).
+- Webhook: validar a assinatura de cada requisição, responder rápido e processar em fila; tratar eventos repetidos sem efeito duplo.
+- **Teste:** usar o número de teste da Meta (até 5 destinatários permitidos) e a conta de teste. **Produção:** número e conta da médica. IDs e tokens só por configuração; trocar de teste para produção é trocar variáveis e recriar os modelos de mensagem na conta dela.
+- A decisão de qual número usar em produção (número dedicado ou o dela por coexistência com o WhatsApp Business) está em aberto. Não depender dela para desenvolver.
+- Chatbot inicial: **sem IA generativa.** Menu e palavras-chave sobre `faq_entries`, mais fluxo de agendar, remarcar, cancelar e falar com uma pessoa. Se não entender duas vezes, repassa para humano. Qualquer uso futuro de IA exige decisão registrada aqui e proteção contra resposta clínica.
+
+## 9. Segurança e LGPD
+
+- HTTPS obrigatório, cookies `Secure` e `HttpOnly`, proteção CSRF, cabeçalhos de segurança, limite de tentativas de login.
+- 2FA obrigatório para `owner` e `staff`.
+- CPF e outros campos sensíveis criptografados em repouso; chave fora do banco.
+- Log de auditoria para leitura e alteração de dados de paciente.
+- Direitos do titular: exportar e apagar os dados de um paciente (função administrativa registrada no log).
+- Retenção: dados de paciente sem consulta por período configurável ficam marcados para revisão. Não apagar nada automaticamente sem decisão da médica.
+- Backup diário criptografado, enviado para fora do servidor, com **script de restauração e teste de restauração documentado**.
+- Logs da aplicação nunca contêm telefone completo, e-mail ou CPF; mascarar.
+- Dependências atualizadas; rodar auditoria de pacotes na integração contínua.
+
+## 10. Marcos de implementação
+
+Trabalhar nesta ordem. Cada marco termina com testes passando e uma demonstração funcionando.
+
+### Agora: demonstração (custo zero)
+
+- **D0 – Base:** projeto, CI, migrações, `.env.example`, autenticação com papéis e log de auditoria, `DEMO_MODE`, interfaces de adaptadores com os provedores `internal` e `demo`.
+- **D1 – Agenda:** tipos de consulta, disponibilidade e exceções, CRUD de consultas, visão de dia e semana, restrição contra dupla marcação, importação por CSV.
+- **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado.
+- **D3 – Lembretes simulados:** `scheduled_jobs`, `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo".
+- **D4 – Simulador de WhatsApp:** tela de conversa que fala com o mesmo módulo do chatbot (FAQ, agendar, remarcar, cancelar, repasse para humano, mensagem de urgência).
+- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`.
+
+### Depois: produção (somente quando a médica aprovar a demonstração)
+
+M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptadores reais, a segurança e a operação.
+
+- **M0 – Base:** projeto, Docker Compose, CI, migrações, autenticação com papéis e 2FA, log de auditoria, tela de configurações, `.env.example`.
+- **M1 – Agenda:** tipos de consulta, regras de disponibilidade e exceções, CRUD de consultas, visão de dia e semana no painel, restrição contra dupla marcação, importação por CSV (definir e documentar o formato).
+- **M2 – Agendamento online:** página pública, cadastro mínimo com consentimento, links seguros de confirmar, remarcar e cancelar, link de consulta online.
+- **M3 – Lembretes:** agendador, e-mail, `whatsapp-manual-link`, lembretes, confirmação, painel de pendências, lista de espera.
+- **M4 – WhatsApp oficial e chatbot:** adaptador Cloud API, webhook, modelos de mensagem, FAQ, repasse para humano, mensagem de urgência.
+- **M5 – Google Agenda (opcional):** autorização OAuth, envio de consultas, leitura de horários ocupados, Meet por consulta, reconexão quando o token expirar. Tudo atrás de `GOOGLE_CALENDAR_ENABLED`.
+- **M6 – Acabamento:** relatório simples (consultas, faltas, confirmações), PWA instalável, backup e teste de restauração, revisão de segurança, documentação de operação.
+
+## 11. Ganchos para o futuro (não implementar agora)
+
+- Eventos `appointment.completed` e `appointment.cancelled` já devem ser publicados, para os futuros módulos de **nota fiscal** (botão "Emitir nota" a partir da consulta realizada) e **pagamentos** reagirem.
+- O paciente já guarda CPF opcional (criptografado) para uso futuro na nota.
+- Prontuário, receitas e escalas clínicas **não** entram no mesmo esquema sem decisão nova: exigem requisitos próprios (inclusive certificação) e ficam em módulo separado.
+
+## 12. Como trabalhar neste repositório
+
+- Faça passos pequenos e rode os testes antes de dizer que terminou.
+- Antes de criar tabela, endpoint ou tela, confira se este arquivo já define o comportamento. Se faltar definição, pergunte; se não puder perguntar, escolha o mais simples e registre em "Decisões em aberto".
+- Toda regra de negócio nova tem teste. Reserva de horário, lembretes e webhooks têm teste de integração.
+- Commits pequenos, mensagem no padrão `tipo: resumo` (por exemplo `feat: slot conflict constraint`).
+- Não adicionar dependência pesada sem necessidade; justificar em uma linha no commit.
+- Interface em pt-BR, acessível, usável com o celular numa mão; textos curtos e claros para pacientes, sem jargão.
+- Comandos (preencher quando o projeto for criado): `install`, `dev`, `test`, `lint`, `typecheck`, `db:migrate`, `db:seed`, `e2e`.
+
+## 13. Variáveis de ambiente (mantidas em `.env.example`)
+
+`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`).
+
+## 14. Decisões em aberto
+
+- Número de WhatsApp de produção: dedicado ou o particular dela por coexistência (conferir se está disponível no Brasil pelo provedor escolhido).
+- Provedor intermediário da API do WhatsApp (ou acesso direto à Meta).
+- Ela já usa Google Agenda? Se sim, ligar o M5 cedo; se não, o sistema interno basta.
+- Regras da agenda: tipos e duração das consultas, horários, antecedências, política de cancelamento e de faltas, se o valor aparece na página.
+- Textos aprovados pela médica: perguntas frequentes, mensagem de urgência, política de privacidade e termo de consentimento.
+- Quem recebe e responde os repasses (médica, secretária ou os dois).
+- Acordo escrito sobre manutenção, responsabilidade e LGPD entre desenvolvedor e médica.
+- Formato do CSV de importação da agenda atual.
+- Decidido: nome público **Secretária Remota (DEMO)**, repositório `secretaria-remota-demo`. Usar esse nome na interface, no manifesto do PWA e no README. Nunca usar o nome nem os dados da médica.
+- Licença do repositório público: ainda não escolhida. Não adicionar licença sem perguntar.
+
+## 15. Modo demonstração (`DEMO_MODE=true`)
+
+Objetivo: mostrar o produto funcionando em um endereço público, de graça, sem risco para ninguém e sem dependência de WhatsApp, Google ou servidor pago.
+
+**Custo zero.** Só usar: GitHub (repositório público e Actions), Vercel plano gratuito (uso de portfólio, não comercial), Neon plano gratuito, endereço `*.vercel.app`. Não contratar nada pago e não pedir cartão de crédito. Limites do Neon gratuito (o banco "dorme" depois de alguns minutos e a primeira consulta é lenta) são aceitos: tratar isso na interface com um estado de carregamento.
+
+**Comportamento obrigatório**
+- Dados 100% fictícios (nomes inventados; telefones com DDD inexistente, como `+55 00 00000-0000`; sem CPF real). Aviso fixo no topo: "Ambiente de demonstração, não insira dados reais".
+- Nenhuma mensagem real: provedor de mensagens = `demo` (caixa de saída simulada em `/demo/outbox`). Sem SMTP, sem WhatsApp, sem Google.
+- Simulador de WhatsApp em `/demo/whatsapp`: interface parecida com uma conversa, ligada ao módulo real do chatbot. Mensagem de urgência e repasse para humano funcionam como em produção.
+- Entrada rápida: botões "Entrar como médica" e "Entrar como secretária" com usuários fictícios criados pelo seed. O código de login por senha é o mesmo de produção; só o 2FA fica desligado, e **somente** quando `DEMO_MODE=true`.
+- Botão "Avançar o tempo" no painel: executa `processDueJobs` com um relógio simulado para mostrar lembretes, confirmações e lista de espera sem esperar.
+- Tarefas agendadas via `JOBS_DRIVER=http`: endpoint `/api/jobs/run` protegido por `CRON_SECRET`, chamado também ao abrir o painel e pelo botão acima. O cron gratuito da Vercel só serve para o reset diário (a Hobby limita a frequência).
+- Reset: o endpoint `/api/demo/reset` (protegido por `DEMO_RESET_SECRET`) apaga tudo e recria o seed. Roda uma vez por dia e pode ser acionado pelo botão "Restaurar demonstração".
+- Limite de requisições por IP nas rotas públicas, tamanho máximo de campos e `noindex` no demo.
+- O repositório é público: nenhum segredo, nenhum dado real, `.env.example` sem valores. Rodar verificação de segredos na integração contínua.
+
+**Regras de portabilidade (para a migração ser trivial)**
+1. Tudo que varia entre demonstração e produção é configuração: provedores (`MESSAGING_PROVIDER`, `CALENDAR_PROVIDER`, `MEETING_LINK_PROVIDER`), `JOBS_DRIVER`, `DEMO_MODE`, `DATABASE_URL`.
+2. Nada de recurso exclusivo de Vercel, Neon ou Supabase no código de negócio. Se precisar de algo da Vercel (por exemplo o cron), isolar em um arquivo de configuração de implantação.
+3. Manter desde o D0 um `Dockerfile` e um `docker-compose.prod.yml` que funcionem, e construir a imagem na integração contínua. Eles não são usados na demonstração, mas provam que o mesmo código sobe num servidor comum.
+4. Migrações de banco versionadas, que rodam do zero em qualquer Postgres.
+5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`.
+
+## 16. Migração da demonstração para produção
+
+Manter `docs/MIGRATION.md` atualizado desde o D5, com este roteiro:
+1. Contas no nome da médica: domínio, servidor VPS no Brasil, e-mail, conta do WhatsApp (e Google, se ligado).
+2. Subir com `docker-compose.prod.yml` no servidor, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.**
+3. Definir as variáveis de produção: `DEMO_MODE=false`, `JOBS_DRIVER=worker`, provedores reais, chaves novas e fortes.
+4. Ligar o 2FA, criar os usuários reais (médica e secretária) e apagar os usuários fictícios.
+5. Cadastrar tipos de consulta, horários, textos aprovados (FAQ, urgência, política de privacidade, consentimento) e importar a agenda real por CSV.
+6. Configurar backup diário fora do servidor e testar a restauração.
+7. Fazer o roteiro de testes com o número de teste da Meta antes de trocar para o número de produção.
+8. Assinar o acordo de manutenção e LGPD com a médica antes de entrar o primeiro paciente real.
+9. Manter a demonstração no ar com outro endereço e dados fictícios, como vitrine do portfólio.
