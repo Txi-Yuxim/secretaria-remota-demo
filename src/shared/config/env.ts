@@ -36,6 +36,7 @@ const envSchema = z.object({
   APP_BASE_URL: z.url(),
   SESSION_SECRET: z.string().default(''),
   ENCRYPTION_KEY: z.string().default(''),
+  ENCRYPTION_PREVIOUS_KEYS: z.string().optional(),
   RATE_LIMIT_SECRET: z.string().default(''),
   MESSAGING_PROVIDER: z.enum(MESSAGING_PROVIDERS),
   CALENDAR_PROVIDER: z.enum(CALENDAR_PROVIDERS).default('internal'),
@@ -59,6 +60,8 @@ export interface AppConfig {
   appBaseUrl: string;
   sessionSecret: string;
   encryptionKey: string;
+  /** Old keys, only to read values encrypted before a key change. */
+  encryptionPreviousKeys: string[];
   /** HMAC key for rate-limit counters. Separate from SESSION_SECRET on purpose. */
   rateLimitSecret: string;
   demoMode: boolean;
@@ -135,6 +138,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     appBaseUrl: e.APP_BASE_URL,
     sessionSecret: e.SESSION_SECRET,
     encryptionKey: e.ENCRYPTION_KEY,
+    encryptionPreviousKeys: (e.ENCRYPTION_PREVIOUS_KEYS ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
     rateLimitSecret: e.RATE_LIMIT_SECRET,
     demoMode,
     messagingProvider: e.MESSAGING_PROVIDER,

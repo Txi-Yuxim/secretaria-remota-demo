@@ -138,7 +138,7 @@ Datas e horas em UTC no banco; exibir em `America/Sao_Paulo`.
 - CSRF: server actions usam a checagem de origem do Next.js. Rotas de API públicas que não são server actions (por exemplo as do agendamento online) validam o cabeçalho `Origin` ou exigem token, com teste (a partir do D2).
 - Política de conteúdo (CSP): ainda não existe; entra na revisão de segurança do D5.
 - 2FA obrigatório para `owner` e `staff`.
-- CPF e outros campos sensíveis criptografados em repouso; chave fora do banco.
+- CPF e outros campos sensíveis criptografados em repouso; chave fora do banco. Cada valor criptografado guarda o identificador da chave usada; para trocar a chave, a antiga vai para `ENCRYPTION_PREVIOUS_KEYS` (só leitura) até os valores serem recriptografados.
 - Log de auditoria para leitura e alteração de dados de paciente.
 - Direitos do titular: exportar e apagar os dados de um paciente (função administrativa registrada no log).
 - Retenção: dados de paciente sem consulta por período configurável ficam marcados para revisão. Não apagar nada automaticamente sem decisão da médica.
@@ -201,7 +201,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 
-`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `LOGIN_WINDOW_SECONDS`, `LOGIN_MAX_ATTEMPTS_PER_IP`, `LOGIN_MAX_FAILURES_PER_EMAIL_IP`, `LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL`, `LOGIN_MAX_SLOWDOWN_MS` (opcionais, com padrão seguro), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` aceita só `true` ou `false` (ausente ou vazio vale `false`); qualquer outro valor faz o app recusar subir. A faixa de aviso e o `noindex` leem o mesmo valor.
+`DATABASE_URL`, `APP_BASE_URL`, `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `ENCRYPTION_PREVIOUS_KEYS`, `TZ=America/Sao_Paulo`, `SMTP_*`, `MESSAGING_PROVIDER`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `GOOGLE_CALENDAR_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MEETING_LINK_PROVIDER`, `STATIC_MEETING_URL`, `DEV_ALLOWED_RECIPIENTS`, `BACKUP_*`, `DEMO_MODE`, `DEMO_RESET_SECRET`, `CRON_SECRET`, `JOBS_DRIVER` (`worker` ou `http`), `LOGIN_WINDOW_SECONDS`, `LOGIN_MAX_ATTEMPTS_PER_IP`, `LOGIN_MAX_FAILURES_PER_EMAIL_IP`, `LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL`, `LOGIN_MAX_SLOWDOWN_MS` (opcionais, com padrão seguro), `CALENDAR_PROVIDER` (`internal` ou `google`; `google` equivale a `GOOGLE_CALENDAR_ENABLED=true`). Só para `docker-compose.prod.yml`: `POSTGRES_PASSWORD`, `APP_DOMAIN`. `DEMO_MODE` aceita só `true` ou `false` (ausente ou vazio vale `false`); qualquer outro valor faz o app recusar subir. A faixa de aviso e o `noindex` leem o mesmo valor.
 
 ## 14. Decisões em aberto
 

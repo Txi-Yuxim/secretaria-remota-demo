@@ -63,6 +63,16 @@ describe('startupProblems', () => {
     ]);
   });
 
+  it('accepts valid previous encryption keys and refuses invalid ones', () => {
+    const previous = [randomBytes(32).toString('base64')];
+    const ok = { ...production, encryptionPreviousKeys: previous };
+    expect(startupProblems(ok, { twoFactorAvailable: true })).toEqual([]);
+    const bad = { ...production, encryptionPreviousKeys: [...previous, 'curta'] };
+    expect(startupProblems(bad, { twoFactorAvailable: true })).toEqual([
+      expect.stringContaining('ENCRYPTION_PREVIOUS_KEYS'),
+    ]);
+  });
+
   it('refuses a RATE_LIMIT_SECRET equal to SESSION_SECRET', () => {
     const config = { ...production, rateLimitSecret: production.sessionSecret };
     expect(startupProblems(config, { twoFactorAvailable: true })).toEqual([

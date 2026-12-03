@@ -1,6 +1,6 @@
 import { isTwoFactorAvailable } from '@/modules/auth/two-factor';
 import { ConfigError, getConfig, type AppConfig } from './config/env';
-import { decodeEncryptionKey } from './crypto';
+import { decodeEncryptionKey, parseKeyRing } from './crypto';
 
 /** Placeholder values that must never reach production. `.env.example` ships with empty values. */
 const EXAMPLE_VALUES = new Set([
@@ -32,6 +32,10 @@ export function startupProblems(
   }
   if (looksLikeExample(config.encryptionKey) || !decodeEncryptionKey(config.encryptionKey)) {
     problems.push('ENCRYPTION_KEY precisa ser 32 bytes aleatórios em base64.');
+  } else if (!parseKeyRing(config.encryptionKey, config.encryptionPreviousKeys)) {
+    problems.push(
+      'ENCRYPTION_PREVIOUS_KEYS só aceita chaves de 32 bytes em base64, separadas por vírgula.',
+    );
   }
 
   if (!config.demoMode) {
