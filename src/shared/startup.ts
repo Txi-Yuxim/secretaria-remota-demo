@@ -1,6 +1,11 @@
+import { inArray } from 'drizzle-orm';
+import { DEMO_USER_EMAILS } from '@/modules/auth/demo-users';
+import { users } from '@/modules/auth/schema';
 import { isTwoFactorAvailable } from '@/modules/auth/two-factor';
 import { ConfigError, getConfig, type AppConfig } from './config/env';
 import { decodeEncryptionKey, parseKeyRing } from './crypto';
+import { getDb } from './db/client';
+import type { DbOrTx } from './db/types';
 
 /** Placeholder values that must never reach production. `.env.example` ships with empty values. */
 const EXAMPLE_VALUES = new Set([
@@ -49,10 +54,27 @@ export function startupProblems(
   return problems;
 }
 
-/** Called once when the server starts (instrumentation.ts). Throws if the config is unsafe. */
-export function assertSafeStartup(): AppConfig {
+/** Checks that need the database. Outside DEMO_MODE, the fictitious users must not exist. */
+export async function databaseStartupProblems(
+  config: Pick<AppConfig, 'demoMode'>,
+  db: DbOrTx,
+): Promise<string[]> {
+  if (config.demoMode) return [];
+  const found = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.email, [...DEMO_USER_EMAILS]))
+    .limit(1);
+  return found.length > 0
+    ? ['Com DEMO_MODE=false não pode existir nenhum usuário fictício da demonstração no banco.']
+    : [];
+}
+
+/** Called once when the server starts (instrumentation.ts). Throws if anything is unsafe. */
+export async function assertSafeStartup(): Promise<AppConfig> {
   const config = getConfig();
   const problems = startupProblems(config, { twoFactorAvailable: isTwoFactorAvailable() });
+  problems.push(...(await databaseStartupProblems(config, getDb())));
   if (problems.length > 0) throw new ConfigError(problems);
   return config;
 }

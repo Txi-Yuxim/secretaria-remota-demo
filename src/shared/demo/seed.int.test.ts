@@ -8,9 +8,14 @@ import { isDemoSafeEmail } from './guards';
 import { seedDemo } from './seed';
 
 describe('demo seed', () => {
+  it('refuses to run outside demo mode and creates nothing', async () => {
+    await expect(seedDemo(getDb(), { demoMode: false })).rejects.toThrow(/DEMO_MODE=true/);
+    expect(await getDb().select().from(users)).toEqual([]);
+  });
+
   it('creates both fictitious users, is idempotent, and their demo passwords work', async () => {
-    await seedDemo(getDb());
-    await seedDemo(getDb());
+    await seedDemo(getDb(), { demoMode: true });
+    await seedDemo(getDb(), { demoMode: true });
 
     const rows = await getDb().select().from(users);
     expect(rows.map((u) => u.role).sort()).toEqual(['owner', 'staff']);

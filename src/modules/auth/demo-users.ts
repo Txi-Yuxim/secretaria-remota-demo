@@ -13,6 +13,13 @@ export const DEMO_USERS: Record<UserRole, { email: string; name: string; passwor
   },
 };
 
+/** E-mails of the fictitious users. Outside DEMO_MODE they are refused everywhere. */
+export const DEMO_USER_EMAILS: readonly string[] = Object.values(DEMO_USERS).map((u) => u.email);
+
+export function isDemoUserEmail(email: string): boolean {
+  return DEMO_USER_EMAILS.includes(email.trim().toLowerCase());
+}
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   owner: 'Médica',
   staff: 'Secretária',

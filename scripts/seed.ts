@@ -9,7 +9,7 @@ if (!config.demoMode) {
 }
 
 try {
-  await seedDemo(getDb());
+  await seedDemo(getDb(), config);
   console.log('Dados de demonstração criados.');
 } finally {
   await closeDb();

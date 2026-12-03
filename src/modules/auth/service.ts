@@ -10,6 +10,7 @@ import {
   rateLimitKey,
   refundRateLimit,
 } from '@/shared/rate-limit/rate-limit';
+import { isDemoUserEmail } from './demo-users';
 import { hashPassword, verifyPassword } from './password';
 import { sessions, users, type UserRole } from './schema';
 import { isTwoFactorRequired } from './two-factor';
@@ -125,7 +126,9 @@ ${input.ip}`,
 
   dummyHash ??= hashPassword(randomToken());
   const valid = await verifyPassword(input.password, user?.passwordHash ?? (await dummyHash));
-  if (!user || !valid) {
+  // The fictitious demo users never log in outside DEMO_MODE, even with the right password.
+  const demoUserRefused = !!user && !config.demoMode && isDemoUserEmail(user.email);
+  if (!user || !valid || demoUserRefused) {
     await consumeRateLimit(emailKey, { ...window, limit: 0 }, input.now, db);
     await recordAudit(
       {
@@ -133,7 +136,10 @@ ${input.ip}`,
         action: 'auth.login.failed',
         entityType: user ? 'user' : undefined,
         entityId: user?.id,
-        metadata: slowdown > 0 ? { slowdownMs: slowdown } : undefined,
+        metadata: {
+          ...(slowdown > 0 ? { slowdownMs: slowdown } : {}),
+          ...(demoUserRefused ? { reason: 'demo_user_outside_demo' } : {}),
+        },
         at: input.now,
       },
       db,

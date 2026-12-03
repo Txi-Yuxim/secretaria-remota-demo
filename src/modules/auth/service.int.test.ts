@@ -2,6 +2,8 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { getDb } from '@/shared/db/client';
+import { seedDemo } from '@/shared/demo/seed';
+import { DEMO_USERS } from './demo-users';
 import { sessions } from './schema';
 import {
   assertRole,
@@ -265,6 +267,28 @@ describe('login and logout are atomic with their audit entry', () => {
     await failAuditFor('auth.logout');
     await expect(logout(result.token, now)).rejects.toThrow();
     await expect(getSessionUser(result.token, now)).resolves.not.toBeNull();
+  });
+});
+
+describe('fictitious demo users', () => {
+  it('cannot log in outside demo mode, even with the right password', async () => {
+    await seedDemo(getDb(), { demoMode: true });
+    for (const demoUser of Object.values(DEMO_USERS)) {
+      const input = { email: demoUser.email, password: demoUser.password, ip: 'ip', now };
+      await expect(loginWithPassword(input, productionConfig)).resolves.toEqual({
+        ok: false,
+        reason: 'invalid_credentials',
+      });
+      expect((await loginWithPassword(input, demoConfig)).ok).toBe(true);
+    }
+    const failed = await getDb()
+      .select({ metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(eq(auditLog.action, 'auth.login.failed'));
+    expect(failed.map((row) => row.metadata?.reason)).toEqual([
+      'demo_user_outside_demo',
+      'demo_user_outside_demo',
+    ]);
   });
 });
 
