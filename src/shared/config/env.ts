@@ -15,6 +15,20 @@ export type CalendarProviderName = (typeof CALENDAR_PROVIDERS)[number];
 export type MeetingLinkProviderName = (typeof MEETING_LINK_PROVIDERS)[number];
 
 const flag = z.stringbool().default(false);
+const count = (fallback: number) => z.coerce.number().int().min(1).default(fallback);
+
+/** Login protection. Same code in every mode; the demo may use looser values. */
+export interface LoginLimits {
+  windowSeconds: number;
+  /** Every attempt from one IP, any e-mail. Over it: blocked until the window ends. */
+  maxAttemptsPerIp: number;
+  /** Failed attempts for one e-mail from one IP. Over it: blocked until the window ends. */
+  maxFailuresPerEmailIp: number;
+  /** Failed attempts for one e-mail from any IP. Over it: each attempt waits longer; never blocked. */
+  slowdownAfterFailuresPerEmail: number;
+  /** Ceiling for that wait. Keep it well below the platform's request timeout. */
+  maxSlowdownMs: number;
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -32,6 +46,11 @@ const envSchema = z.object({
   CRON_SECRET: z.string().optional(),
   DEMO_RESET_SECRET: z.string().optional(),
   DEV_ALLOWED_RECIPIENTS: z.string().optional(),
+  LOGIN_WINDOW_SECONDS: count(15 * 60),
+  LOGIN_MAX_ATTEMPTS_PER_IP: count(30),
+  LOGIN_MAX_FAILURES_PER_EMAIL_IP: count(5),
+  LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL: count(10),
+  LOGIN_MAX_SLOWDOWN_MS: z.coerce.number().int().min(0).max(8000).default(5000),
 });
 
 export interface AppConfig {
@@ -51,6 +70,7 @@ export interface AppConfig {
   cronSecret: string | undefined;
   demoResetSecret: string | undefined;
   devAllowedRecipients: string[];
+  loginLimits: LoginLimits;
 }
 
 export class ConfigError extends Error {
@@ -128,6 +148,13 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
+    loginLimits: {
+      windowSeconds: e.LOGIN_WINDOW_SECONDS,
+      maxAttemptsPerIp: e.LOGIN_MAX_ATTEMPTS_PER_IP,
+      maxFailuresPerEmailIp: e.LOGIN_MAX_FAILURES_PER_EMAIL_IP,
+      slowdownAfterFailuresPerEmail: e.LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL,
+      maxSlowdownMs: e.LOGIN_MAX_SLOWDOWN_MS,
+    },
   };
 }
 

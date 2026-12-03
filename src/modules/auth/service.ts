@@ -1,19 +1,41 @@
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { recordAudit } from '@/modules/audit/audit';
-import type { AppConfig } from '@/shared/config/env';
+import type { AppConfig, LoginLimits } from '@/shared/config/env';
 import { randomToken, sha256Hex } from '@/shared/crypto';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
-import { consumeRateLimit, rateLimitKey, refundRateLimit } from '@/shared/rate-limit/rate-limit';
+import {
+  consumeRateLimit,
+  countRateLimit,
+  rateLimitKey,
+  refundRateLimit,
+} from '@/shared/rate-limit/rate-limit';
 import { hashPassword, verifyPassword } from './password';
 import { sessions, users, type UserRole } from './schema';
 import { isTwoFactorRequired } from './two-factor';
 
 export const SESSION_TTL_HOURS = 12;
-export const LOGIN_LIMITS = {
-  perEmail: { limit: 5, windowSeconds: 15 * 60 },
-  perIp: { limit: 30, windowSeconds: 15 * 60 },
-} as const;
+
+/** First wait once an e-mail passes its failure threshold; it doubles on each further failure. */
+const SLOWDOWN_BASE_MS = 250;
+
+/**
+ * Wait before checking a password for an e-mail that already failed `failures` times in the
+ * window, from any IP. Slows down attacks spread over many IPs without ever locking the account.
+ */
+export function loginSlowdownMs(failures: number, limits: LoginLimits): number {
+  const excess = failures - limits.slowdownAfterFailuresPerEmail;
+  if (excess < 0) return 0;
+  return Math.min(SLOWDOWN_BASE_MS * 2 ** Math.min(excess, 20), limits.maxSlowdownMs);
+}
+
+export interface LoginDeps {
+  sleep: (ms: number) => Promise<void>;
+}
+
+const realDeps: LoginDeps = {
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 
 export interface SessionUser {
   id: string;
@@ -52,30 +74,48 @@ let dummyHash: Promise<string> | undefined;
 
 export async function loginWithPassword(
   input: { email: string; password: string; ip: string; now: Date },
-  config: Pick<AppConfig, 'demoMode' | 'rateLimitSecret'>,
+  config: Pick<AppConfig, 'demoMode' | 'rateLimitSecret' | 'loginLimits'>,
   db: DbOrTx = getDb(),
+  deps: LoginDeps = realDeps,
 ): Promise<LoginResult> {
   const email = normalizeEmail(input.email);
-  const emailKey = rateLimitKey('login:email', email, config.rateLimitSecret);
+  const limits = config.loginLimits;
+  const window = { windowSeconds: limits.windowSeconds };
+  const secret = config.rateLimitSecret;
+  const pairKey = rateLimitKey(
+    'login:email-ip',
+    `${email}
+${input.ip}`,
+    secret,
+  );
+  const emailKey = rateLimitKey('login:email', email, secret);
 
-  // The IP limit counts every attempt. The e-mail limit only counts failures: a successful
-  // login gives its hit back below, so many people using the same (demo) account are not locked out.
-  const [byIp, byEmail] = [
-    await consumeRateLimit(
-      rateLimitKey('login:ip', input.ip, config.rateLimitSecret),
-      LOGIN_LIMITS.perIp,
-      input.now,
-      db,
-    ),
-    await consumeRateLimit(emailKey, LOGIN_LIMITS.perEmail, input.now, db),
-  ];
-  if (!byIp.allowed || !byEmail.allowed) {
+  // Blocking limits: every attempt per IP, and failures per e-mail+IP pair (a successful login
+  // gives its hit back below). Neither can lock an account for people on other IPs.
+  const byIp = await consumeRateLimit(
+    rateLimitKey('login:ip', input.ip, secret),
+    { ...window, limit: limits.maxAttemptsPerIp },
+    input.now,
+    db,
+  );
+  const byPair = await consumeRateLimit(
+    pairKey,
+    { ...window, limit: limits.maxFailuresPerEmailIp },
+    input.now,
+    db,
+  );
+  if (!byIp.allowed || !byPair.allowed) {
     await recordAudit(
       { actor: { type: 'public' }, action: 'auth.login.rate_limited', at: input.now },
       db,
     );
     return { ok: false, reason: 'rate_limited' };
   }
+
+  // The e-mail as a whole is only ever slowed down, never blocked.
+  const emailFailures = await countRateLimit(emailKey, { ...window, limit: 0 }, input.now, db);
+  const slowdown = loginSlowdownMs(emailFailures, limits);
+  if (slowdown > 0) await deps.sleep(slowdown);
 
   const [user] = await db
     .select()
@@ -86,12 +126,14 @@ export async function loginWithPassword(
   dummyHash ??= hashPassword(randomToken());
   const valid = await verifyPassword(input.password, user?.passwordHash ?? (await dummyHash));
   if (!user || !valid) {
+    await consumeRateLimit(emailKey, { ...window, limit: 0 }, input.now, db);
     await recordAudit(
       {
         actor: user ? { type: 'user', userId: user.id } : { type: 'public' },
         action: 'auth.login.failed',
         entityType: user ? 'user' : undefined,
         entityId: user?.id,
+        metadata: slowdown > 0 ? { slowdownMs: slowdown } : undefined,
         at: input.now,
       },
       db,
@@ -99,7 +141,7 @@ export async function loginWithPassword(
     return { ok: false, reason: 'invalid_credentials' };
   }
 
-  await refundRateLimit(emailKey, byEmail.windowStart, db);
+  await refundRateLimit(pairKey, byPair.windowStart, db);
 
   if (isTwoFactorRequired(config)) {
     // TOTP verification arrives in M0; production refuses to start until then.

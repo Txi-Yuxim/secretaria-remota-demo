@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { getDb } from '@/shared/db/client';
 import { sessions } from './schema';
@@ -7,14 +7,21 @@ import {
   assertRole,
   createUser,
   getSessionUser,
-  LOGIN_LIMITS,
+  loginSlowdownMs,
   loginWithPassword,
   logout,
   SESSION_TTL_HOURS,
 } from './service';
 
-const demoConfig = { demoMode: true, rateLimitSecret: 'x'.repeat(32) };
-const productionConfig = { demoMode: false, rateLimitSecret: 'x'.repeat(32) };
+const limits = {
+  windowSeconds: 900,
+  maxAttemptsPerIp: 30,
+  maxFailuresPerEmailIp: 5,
+  slowdownAfterFailuresPerEmail: 3,
+  maxSlowdownMs: 2000,
+};
+const demoConfig = { demoMode: true, rateLimitSecret: 'x'.repeat(32), loginLimits: limits };
+const productionConfig = { ...demoConfig, demoMode: false };
 const now = new Date('2026-12-03T12:00:00Z');
 const password = 'uma senha longa de teste';
 
@@ -85,50 +92,6 @@ describe('password login', () => {
     expect(result).toEqual({ ok: false, reason: 'invalid_credentials' });
   });
 
-  it('locks an e-mail after too many attempts, even with the right password', async () => {
-    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
-    for (let i = 0; i < LOGIN_LIMITS.perEmail.limit; i++) {
-      await loginWithPassword(
-        { email: 'a@example.com', password: 'nope', ip: `ip-${i}`, now },
-        demoConfig,
-      );
-    }
-    const result = await loginWithPassword(
-      { email: 'a@example.com', password, ip: 'other', now },
-      demoConfig,
-    );
-    expect(result).toEqual({ ok: false, reason: 'rate_limited' });
-
-    const later = new Date(now.getTime() + LOGIN_LIMITS.perEmail.windowSeconds * 1000);
-    const afterWindow = await loginWithPassword(
-      { email: 'a@example.com', password, ip: 'other', now: later },
-      demoConfig,
-    );
-    expect(afterWindow.ok).toBe(true);
-  });
-
-  it('does not count successful logins toward the e-mail limit (shared demo account)', async () => {
-    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
-    for (let i = 0; i < LOGIN_LIMITS.perEmail.limit * 3; i++) {
-      const result = await loginWithPassword(
-        { email: 'a@example.com', password, ip: `visitor-${i}`, now },
-        demoConfig,
-      );
-      expect(result.ok).toBe(true);
-    }
-  });
-
-  it('still counts the failures that come between successful logins', async () => {
-    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
-    const attempt = (pw: string, i: number) =>
-      loginWithPassword({ email: 'a@example.com', password: pw, ip: `ip-${i}`, now }, demoConfig);
-    for (let i = 0; i < LOGIN_LIMITS.perEmail.limit; i++) {
-      expect((await attempt(password, i)).ok).toBe(true);
-      await attempt('nope', i);
-    }
-    await expect(attempt(password, 99)).resolves.toEqual({ ok: false, reason: 'rate_limited' });
-  });
-
   it('demands the second factor outside demo mode and creates no session', async () => {
     await createUser({ email: 'a@example.com', name: 'A', role: 'owner', password });
     const result = await loginWithPassword(
@@ -137,6 +100,99 @@ describe('password login', () => {
     );
     expect(result).toEqual({ ok: false, reason: 'two_factor_required' });
     expect(await getDb().select().from(sessions)).toEqual([]);
+  });
+});
+
+describe('login limits', () => {
+  const sleeps: number[] = [];
+  const deps = {
+    sleep: async (ms: number) => {
+      sleeps.push(ms);
+    },
+  };
+  const attempt = (pw: string, ip: string, at = now, email = 'a@example.com') =>
+    loginWithPassword({ email, password: pw, ip, now: at }, demoConfig, undefined, deps);
+
+  beforeEach(async () => {
+    sleeps.length = 0;
+    await createUser({ email: 'a@example.com', name: 'A', role: 'staff', password });
+  });
+
+  it('blocks an e-mail+IP pair after too many failures, even with the right password', async () => {
+    for (let i = 0; i < limits.maxFailuresPerEmailIp; i++) await attempt('nope', 'ip-a');
+    await expect(attempt(password, 'ip-a')).resolves.toEqual({
+      ok: false,
+      reason: 'rate_limited',
+    });
+    expect(await actions()).toContain('auth.login.rate_limited');
+
+    const later = new Date(now.getTime() + limits.windowSeconds * 1000);
+    expect((await attempt(password, 'ip-a', later)).ok).toBe(true);
+  });
+
+  it('never locks the account for someone on another IP', async () => {
+    for (let i = 0; i < limits.maxFailuresPerEmailIp * 2; i++) await attempt('nope', 'attacker');
+    expect((await attempt(password, 'owner-ip')).ok).toBe(true);
+  });
+
+  it('blocks an IP after too many attempts, whatever the e-mail', async () => {
+    for (let i = 0; i < limits.maxAttemptsPerIp; i++) {
+      await attempt('nope', 'ip-b', now, `user${i}@example.com`);
+    }
+    await expect(attempt(password, 'ip-b')).resolves.toEqual({
+      ok: false,
+      reason: 'rate_limited',
+    });
+    expect((await attempt(password, 'ip-c')).ok).toBe(true);
+  });
+
+  it('does not count successful logins toward the pair limit (shared demo account)', async () => {
+    for (let i = 0; i < limits.maxFailuresPerEmailIp * 3; i++) {
+      expect((await attempt(password, 'same-office')).ok).toBe(true);
+    }
+  });
+
+  it('still counts the failures that come between successful logins', async () => {
+    for (let i = 0; i < limits.maxFailuresPerEmailIp; i++) {
+      expect((await attempt(password, 'ip-d')).ok).toBe(true);
+      await attempt('nope', 'ip-d');
+    }
+    await expect(attempt(password, 'ip-d')).resolves.toEqual({
+      ok: false,
+      reason: 'rate_limited',
+    });
+  });
+
+  it('slows down an e-mail attacked from many IPs, but never blocks it', async () => {
+    const failures = limits.slowdownAfterFailuresPerEmail + 6;
+    for (let i = 0; i < failures; i++) {
+      await expect(attempt('nope', `bot-${i}`)).resolves.toEqual({
+        ok: false,
+        reason: 'invalid_credentials',
+      });
+    }
+    expect(sleeps).toEqual([250, 500, 1000, 2000, 2000, 2000]);
+
+    const result = await attempt(password, 'owner-ip');
+    expect(result.ok).toBe(true);
+    expect(sleeps.at(-1)).toBe(limits.maxSlowdownMs);
+  });
+
+  it('does not slow down an e-mail below the failure threshold', async () => {
+    for (let i = 0; i < limits.slowdownAfterFailuresPerEmail - 1; i++) {
+      await attempt('nope', `x-${i}`);
+    }
+    await attempt(password, 'owner-ip');
+    expect(sleeps).toEqual([]);
+  });
+});
+
+describe('loginSlowdownMs', () => {
+  it('is zero below the threshold, then doubles up to the ceiling', () => {
+    const l = { ...limits, slowdownAfterFailuresPerEmail: 10, maxSlowdownMs: 5000 };
+    expect([0, 9, 10, 11, 12, 14, 1000].map((n) => loginSlowdownMs(n, l))).toEqual([
+      0, 0, 250, 500, 1000, 4000, 5000,
+    ]);
   });
 });
 

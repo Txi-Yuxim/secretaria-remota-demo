@@ -113,3 +113,33 @@ describe('demoModeFromEnv (banner, noindex)', () => {
     expect(() => demoModeFromEnv()).toThrow(ConfigError);
   });
 });
+
+describe('login limits config', () => {
+  it('has safe defaults', () => {
+    expect(parseConfig(base).loginLimits).toEqual({
+      windowSeconds: 900,
+      maxAttemptsPerIp: 30,
+      maxFailuresPerEmailIp: 5,
+      slowdownAfterFailuresPerEmail: 10,
+      maxSlowdownMs: 5000,
+    });
+  });
+
+  it('reads looser values from the environment (e.g. for the demo)', () => {
+    const config = parseConfig({
+      ...base,
+      LOGIN_MAX_ATTEMPTS_PER_IP: '120',
+      LOGIN_MAX_FAILURES_PER_EMAIL_IP: '20',
+    });
+    expect(config.loginLimits).toMatchObject({ maxAttemptsPerIp: 120, maxFailuresPerEmailIp: 20 });
+  });
+
+  it.each([
+    ['LOGIN_MAX_ATTEMPTS_PER_IP', '0'],
+    ['LOGIN_MAX_FAILURES_PER_EMAIL_IP', 'abc'],
+    ['LOGIN_WINDOW_SECONDS', '1.5'],
+    ['LOGIN_MAX_SLOWDOWN_MS', '60000'],
+  ])('refuses %s=%j', (name, value) => {
+    expect(problemsOf({ ...base, [name]: value })).toEqual([expect.stringContaining(name)]);
+  });
+});

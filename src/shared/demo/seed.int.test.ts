@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_USERS } from '@/modules/auth/demo-users';
 import { users } from '@/modules/auth/schema';
 import { loginWithPassword } from '@/modules/auth/service';
+import { getConfig } from '../config/env';
 import { getDb } from '../db/client';
 import { isDemoSafeEmail } from './guards';
 import { seedDemo } from './seed';
@@ -18,7 +19,7 @@ describe('demo seed', () => {
     for (const demoUser of Object.values(DEMO_USERS)) {
       const result = await loginWithPassword(
         { email: demoUser.email, password: demoUser.password, ip: 'ip', now: new Date() },
-        { demoMode: true, rateLimitSecret: 'x'.repeat(32) },
+        { demoMode: true, rateLimitSecret: 'x'.repeat(32), loginLimits: getConfig().loginLimits },
       );
       expect(result.ok).toBe(true);
     }
