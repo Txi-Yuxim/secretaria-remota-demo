@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  END_TIME_PATTERN,
   parseExceptionInput,
   parsePriceCents,
   parseRuleInput,
   parseServiceTypeInput,
 } from './availability-input';
+import { formatMinutes } from '@/shared/time/zoned';
 
 describe('parsePriceCents', () => {
   it.each([
@@ -109,5 +111,23 @@ describe('parseExceptionInput', () => {
         endTime: '09:00',
       }).ok,
     ).toBe(false);
+  });
+});
+
+describe('END_TIME_PATTERN (end field of a weekly period)', () => {
+  // Same anchoring the browser applies to an HTML pattern.
+  const field = new RegExp(`^(?:${END_TIME_PATTERN})$`, 'v');
+
+  it.each(['24:00', '23:59', '12:30', '00:30'])('accepts %s', (value) => {
+    expect(field.test(value)).toBe(true);
+  });
+
+  it.each(['24:01', '25:00', '9:00', '12h00', ''])('refuses %s', (value) => {
+    expect(field.test(value)).toBe(false);
+  });
+
+  it('round-trips midnight: 24:00 is saved as 1440 and shown as 24:00 again', () => {
+    const parsed = parseRuleInput({ weekday: '5', start: '18:00', end: '24:00' });
+    expect(parsed.ok && formatMinutes(parsed.value.endMinute)).toBe('24:00');
   });
 });

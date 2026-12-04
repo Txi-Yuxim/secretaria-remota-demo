@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import { requireUser } from '@/modules/auth/next';
-import { formatPrice, MODALITY_LABELS } from '@/modules/scheduling/availability-input';
+import {
+  END_TIME_PATTERN,
+  formatPrice,
+  MODALITY_LABELS,
+} from '@/modules/scheduling/availability-input';
 import {
   getProfessionalId,
   listExceptions,
@@ -290,8 +294,14 @@ function RuleForm({
         <TextField
           label="Fim"
           name="end"
-          type="time"
-          defaultValue={rule ? formatMinutes(Math.min(rule.endMinute, 1439)) : '12:00'}
+          // Text, not type="time": the native time field cannot hold 24:00 (end of the day).
+          type="text"
+          inputMode="numeric"
+          pattern={END_TIME_PATTERN}
+          title="HH:MM, de 00:01 a 24:00"
+          placeholder="HH:MM"
+          defaultValue={rule ? formatMinutes(rule.endMinute) : '12:00'}
+          hint="Use 24:00 para meia-noite."
           required
         />
       </div>

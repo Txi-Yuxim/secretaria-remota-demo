@@ -70,6 +70,12 @@ export function parseServiceTypeInput(raw: Record<string, unknown>): Parsed<Serv
   };
 }
 
+/**
+ * End of a weekly period as typed: `HH:MM`, or `24:00` for the end of the day. Used as the
+ * HTML `pattern` of the field (a native time field cannot show 24:00).
+ */
+export const END_TIME_PATTERN = '([01][0-9]|2[0-3]):[0-5][0-9]|24:00';
+
 export interface RuleInput {
   weekday: number;
   startMinute: number;

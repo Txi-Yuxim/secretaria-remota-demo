@@ -183,3 +183,28 @@ test('patients: register, search and edit, with no CPF field in the demo', async
   await page.goto('/painel/pacientes?busca=souza');
   await expect(main(page).getByRole('link', { name: /Nina Exemplo Souza/ })).toBeVisible();
 });
+
+test('weekly period until midnight shows 24:00 when edited', async ({ page }) => {
+  await loginAs(page, 'médica');
+  await page.goto('/painel/minha-agenda');
+  await main(page).getByText('+ Novo horário').click();
+  const ruleForm = page.getByRole('form', { name: 'Novo horário' });
+  await ruleForm.getByLabel('Dia da semana').selectOption({ label: 'domingo' });
+  await ruleForm.getByLabel('Início').fill('18:00');
+  await ruleForm.getByLabel('Fim').fill('24:00');
+  await ruleForm.getByRole('button', { name: 'Cadastrar horário' }).click();
+  await expect(ruleForm.getByRole('status')).toHaveText('Horário cadastrado.');
+
+  const summary = main(page).getByText(/domingo\s*18:00–24:00/);
+  await expect(summary).toBeVisible();
+  await summary.click();
+  const editForm = page.getByRole('form', { name: 'Editar horário' }).filter({
+    has: page.locator('input[name="end"][value="24:00"]'),
+  });
+  await expect(editForm.getByLabel('Fim')).toHaveValue('24:00');
+
+  // Saving without touching it keeps midnight (not 23:59).
+  await editForm.getByRole('button', { name: 'Salvar horário' }).click();
+  await expect(editForm.getByRole('status')).toHaveText('Horário atualizado.');
+  await expect(main(page).getByText(/domingo\s*18:00–24:00/)).toBeVisible();
+});
