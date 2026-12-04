@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/modules/auth/next';
+import { patientLinkUrl } from '@/modules/booking/tokens';
 import { formatPhone } from '@/modules/patients/format';
 import { getAppointment } from '@/modules/scheduling/appointments';
 import { MODALITY_LABELS } from '@/modules/scheduling/availability-input';
@@ -26,6 +27,7 @@ import {
   setAppointmentStatusAction,
   updateAppointmentAction,
 } from '../actions';
+import { CopyLink } from '@/app/_ui/copy-link';
 import { TooManyRequests } from '@/app/_ui/public-notices';
 import { panelPageLimited } from '../../_lib/rate-limit';
 
@@ -111,6 +113,19 @@ export default async function AppointmentPage({ params, searchParams }: Props) {
           )}
         </dl>
       </section>
+
+      {open && (
+        <section className={ui.section} aria-labelledby="patient-link-title">
+          <h2 id="patient-link-title" className={ui.h2}>
+            Link do paciente
+          </h2>
+          <p className={ui.hint}>
+            Por ele o paciente confirma, remarca ou cancela, sem senha. É o mesmo link das
+            mensagens. Envie só para o próprio paciente.
+          </p>
+          <CopyLink url={patientLinkUrl(item, getConfig())} label="Link do paciente" />
+        </section>
+      )}
 
       {open && (
         <>

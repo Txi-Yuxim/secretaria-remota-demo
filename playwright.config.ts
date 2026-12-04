@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 import { loadTestEnv } from './test/env';
 
@@ -44,6 +45,9 @@ export default defineConfig({
       SESSION_SECRET: process.env.SESSION_SECRET!,
       RATE_LIMIT_SECRET: process.env.RATE_LIMIT_SECRET!,
       ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,
+      // Like the public demo: no worker, jobs run on /api/jobs/run and when the panel opens.
+      JOBS_DRIVER: 'http',
+      CRON_SECRET: process.env.CRON_SECRET ?? randomBytes(32).toString('base64'),
       NEXT_TELEMETRY_DISABLED: '1',
     },
   },

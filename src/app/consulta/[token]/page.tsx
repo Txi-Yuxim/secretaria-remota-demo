@@ -143,9 +143,17 @@ export default async function AppointmentLinkPage({ params, searchParams }: Prop
         </h2>
         <p className="text-sm text-slate-700">
           É por ele que você confirma, remarca ou cancela, sem senha. Não compartilhe.
-          {config.demoMode &&
-            ' Na demonstração nenhuma mensagem é enviada: o link aparece só aqui.'}
         </p>
+        {config.demoMode && (
+          <p className="text-sm text-slate-700">
+            Na demonstração nenhuma mensagem real é enviada: a confirmação e os lembretes aparecem
+            na{' '}
+            <Link href="/demo/outbox" className="text-brand-700 underline">
+              caixa de saída simulada
+            </Link>
+            .
+          </p>
+        )}
         <CopyLink url={`${config.appBaseUrl}/consulta/${token}`} />
       </section>
     </PublicMain>

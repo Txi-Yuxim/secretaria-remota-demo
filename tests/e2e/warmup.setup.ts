@@ -22,6 +22,7 @@ const PAGES = [
   '/painel/minha-agenda',
   '/painel/minha-agenda/bloqueios/00000000-0000-4000-8000-000000000000',
   '/painel/importar',
+  '/demo/outbox',
   '/painel/configuracoes',
 ];
 
@@ -38,4 +39,7 @@ setup('warm up the server', async ({ request }) => {
     const response = await request.post(path, { data: {}, timeout: 120_000 });
     expect(response.status(), path).toBe(403);
   }
+  // Without the CRON_SECRET bearer: refused before running anything.
+  const jobs = await request.get('/api/jobs/run', { timeout: 120_000 });
+  expect(jobs.status(), '/api/jobs/run').toBe(401);
 });

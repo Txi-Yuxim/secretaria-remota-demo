@@ -123,32 +123,4 @@ export function RescheduleForm({
   );
 }
 
-/** The full link as text, ready to copy. */
-export function CopyLink({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex flex-col gap-2">
-      <input
-        readOnly
-        value={url}
-        aria-label="Link desta consulta"
-        className={`${ui.input} font-mono text-sm`}
-        onFocus={(event) => event.currentTarget.select()}
-      />
-      <button
-        type="button"
-        className={ui.secondary}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            setCopied(true);
-          } catch {
-            setCopied(false);
-          }
-        }}
-      >
-        {copied ? 'Link copiado' : 'Copiar link'}
-      </button>
-    </div>
-  );
-}
+export { CopyLink } from '../../_ui/copy-link';
