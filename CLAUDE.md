@@ -138,10 +138,12 @@ Datas e horas em UTC no banco; exibir em `America/Sao_Paulo`.
 - CSRF: server actions usam a checagem de origem do Next.js. Rotas de API públicas que não são server actions (por exemplo as do agendamento online) validam o cabeçalho `Origin` ou exigem token, com teste (a partir do D2).
 - Política de conteúdo (CSP): ainda não existe; entra na revisão de segurança do D5.
 - 2FA obrigatório para `owner` e `staff`.
+- Permissões (a partir do D2, com teste para cada papel): só a médica (`owner`) acessa configurações, textos do chatbot e da urgência, auditoria e exportar ou apagar paciente. A secretária (`staff`) cuida de agenda, pacientes e caixa de entrada.
 - CPF e outros campos sensíveis criptografados em repouso; chave fora do banco. Cada valor criptografado guarda o identificador da chave usada; para trocar a chave, a antiga vai para `ENCRYPTION_PREVIOUS_KEYS` (só leitura) até os valores serem recriptografados.
-- Log de auditoria para leitura e alteração de dados de paciente.
+- Log de auditoria para leitura e alteração de dados de paciente. Em produção ele registra quais fichas de paciente foram abertas, não só a contagem da busca. Tela de auditoria só para a médica: extra no D5, obrigatória em produção.
 - Direitos do titular: exportar e apagar os dados de um paciente (função administrativa registrada no log).
 - Retenção: dados de paciente sem consulta por período configurável ficam marcados para revisão. Não apagar nada automaticamente sem decisão da médica.
+- **Obrigatório antes do primeiro paciente real:** exportar e anonimizar/apagar os dados de um paciente (hoje o banco impede apagar quem tem consulta) e marcar para revisão pacientes sem consulta há muito tempo. O prazo de retenção é decisão da médica e do contador.
 - Backup diário criptografado, enviado para fora do servidor, com **script de restauração e teste de restauração documentado**.
 - Logs da aplicação nunca contêm telefone completo, e-mail ou CPF; mascarar.
 - Dependências atualizadas; rodar auditoria de pacotes na integração contínua.
@@ -154,10 +156,10 @@ Trabalhar nesta ordem. Cada marco termina com testes passando e uma demonstraç�
 
 - **D0 – Base:** projeto, CI, migrações, `.env.example`, autenticação com papéis e log de auditoria, `DEMO_MODE`, interfaces de adaptadores com os provedores `internal` e `demo`.
 - **D1 – Agenda:** tipos de consulta, disponibilidade e exceções, CRUD de consultas, visão de dia e semana, restrição contra dupla marcação, importação por CSV, tabela `settings` mínima com as regras de agenda (sem tela).
-- **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado, validação de origem nas rotas de API públicas, tela de configurações.
+- **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado, validação de origem nas rotas de API públicas, tela de configurações, permissões por papel (seção 9), limite de requisições nas ações do painel com um envoltório compartilhado (na demonstração o painel é público pelo login rápido) e limite de tamanho e linhas também na importação.
 - **D3 – Lembretes simulados:** `scheduled_jobs` gravados na mesma transação da consulta (outbox), `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo", lista de destinatários permitidos ligada por configuração explícita (não por `NODE_ENV`), job de limpeza de sessões vencidas e de contadores antigos de `rate_limits`.
 - **D4 – Simulador de WhatsApp:** tela de conversa que fala com o mesmo módulo do chatbot (FAQ, agendar, remarcar, cancelar, repasse para humano, mensagem de urgência).
-- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`.
+- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`. No D5 ou no M6: paginação na busca de pacientes, exportação da agenda em CSV e testes automáticos de acessibilidade (axe) no Playwright.
 
 ### Depois: produção (somente quando a médica aprovar a demonstração)
 
