@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { UserRole } from '@/modules/auth/schema';
+import { isOwnerOnlyPath } from '../_lib/sections';
 
 const LINKS = [
   { href: '/painel', label: 'Hoje' },
@@ -10,14 +11,13 @@ const LINKS = [
   { href: '/painel/pacientes', label: 'Pacientes' },
   { href: '/painel/minha-agenda', label: 'Minha agenda' },
   { href: '/painel/importar', label: 'Importar' },
+  { href: '/painel/configuracoes', label: 'Configurações' },
 ];
-
-/** Only the doctor sees these; the pages check the role on their own as well. */
-const OWNER_LINKS = [{ href: '/painel/configuracoes', label: 'Configurações' }];
 
 export function PanelNav({ role }: { role: UserRole }) {
   const pathname = usePathname();
-  const links = role === 'owner' ? [...LINKS, ...OWNER_LINKS] : LINKS;
+  // Doctor-only sections are hidden from the secretary; their pages check the role as well.
+  const links = role === 'owner' ? LINKS : LINKS.filter((link) => !isOwnerOnlyPath(link.href));
   const isActive = (href: string) =>
     href === '/painel' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
   return (
