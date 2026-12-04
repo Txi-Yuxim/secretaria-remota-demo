@@ -26,6 +26,12 @@ const PAGES = [
   '/demo/outbox',
   '/lista-de-espera/warmup.invalid',
   '/painel/configuracoes',
+  '/painel/configuracoes/atendimento',
+  '/painel/configuracoes/perguntas',
+  '/painel/conversas',
+  '/painel/conversas/00000000-0000-4000-8000-000000000000',
+  '/painel/alertas',
+  '/demo/whatsapp',
 ];
 
 /** Public API routes: without an Origin header they answer 403 before touching anything. */
@@ -33,6 +39,8 @@ const API_ROUTES = [
   '/api/public/bookings',
   '/api/public/appointment-links',
   '/api/public/waitlist-offers',
+  '/api/demo/whatsapp/messages',
+  '/api/demo/whatsapp/conversation',
 ];
 
 setup('warm up the server', async ({ request }) => {
