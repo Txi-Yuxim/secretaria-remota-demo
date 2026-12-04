@@ -22,3 +22,27 @@ export function isDemoSafeEmail(email: string): boolean {
 
 export const DEMO_CONTACT_HINT =
   'Na demonstração, use telefone com DDD 00 (ex.: +55 00 90000-0000) e e-mail @example.com.';
+
+const TEXT_EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu;
+/** Runs of digits with the usual separators: phones, CPF, document numbers. Not dates or times. */
+const TEXT_NUMBER = /\+?\d[\d\s().-]{6,}\d/g;
+
+/**
+ * Whether free text (a chat message, an FAQ answer) carries contact data that may be real: an
+ * e-mail outside the reserved domains, or a run of 8 or more digits that is not a phone with the
+ * fictitious area code 00 (this also catches a CPF). With DEMO_MODE=true such text is refused,
+ * so real data cannot enter the demo through a text box either (CLAUDE.md rule 9).
+ */
+export function containsRealContactData(text: string): boolean {
+  for (const email of text.match(TEXT_EMAIL) ?? []) {
+    if (!isDemoSafeEmail(email)) return true;
+  }
+  for (const run of text.match(TEXT_NUMBER) ?? []) {
+    const digits = run.replace(/\D/g, '');
+    if (digits.length >= 8 && !/^(55)?00\d{8,9}$/.test(digits)) return true;
+  }
+  return false;
+}
+
+export const DEMO_TEXT_ERROR =
+  'Na demonstração, não escreva telefone, e-mail ou CPF reais. Use só dados fictícios (telefone com DDD 00, e-mail @example.com).';
