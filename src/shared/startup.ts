@@ -50,6 +50,14 @@ export function startupProblems(
     if (config.messagingProvider === 'demo') {
       problems.push('Com DEMO_MODE=false, MESSAGING_PROVIDER não pode ser "demo".');
     }
+    // It guards /api/jobs/run (JOBS_DRIVER=http). Checked whenever it is set: a weak value would
+    // open the endpoint the day the driver is switched.
+    const cron = config.cronSecret;
+    if (cron !== undefined && (looksLikeExample(cron) || cron.length < 32)) {
+      problems.push(
+        'Com DEMO_MODE=false, CRON_SECRET precisa ser um valor aleatório com pelo menos 32 caracteres.',
+      );
+    }
   }
   return problems;
 }

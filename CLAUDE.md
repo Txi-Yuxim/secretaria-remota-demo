@@ -281,7 +281,7 @@ Objetivo: mostrar o produto funcionando em um endereço público, de graça, sem
 2. Nada de recurso exclusivo de Vercel, Neon ou Supabase no código de negócio. Se precisar de algo da Vercel (por exemplo o cron), isolar em um arquivo de configuração de implantação.
 3. Manter desde o D0 um `Dockerfile` e um `docker-compose.prod.yml` que funcionem, e construir a imagem na integração contínua. Eles não são usados na demonstração, mas provam que o mesmo código sobe num servidor comum.
 4. Migrações de banco versionadas, que rodam do zero em qualquer Postgres.
-5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET`, `RATE_LIMIT_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`, ou existir no banco algum usuário fictício do seed. Com `DEMO_MODE=false`, o seed se recusa a rodar e o login recusa os usuários fictícios. Tudo isso tem teste.
+5. Com `DEMO_MODE=false`, o aplicativo **recusa subir** se: o 2FA estiver desligado, `SESSION_SECRET`, `RATE_LIMIT_SECRET` ou `ENCRYPTION_KEY` estiverem vazios ou iguais ao exemplo, ou o provedor de mensagens for `demo`, ou `CRON_SECRET` estiver definido com menos de 32 caracteres (ou igual ao exemplo), ou existir no banco algum usuário fictício do seed. Com `DEMO_MODE=false`, o seed se recusa a rodar e o login recusa os usuários fictícios. Tudo isso tem teste.
 
 ## 16. Migração da demonstração para produção
 
