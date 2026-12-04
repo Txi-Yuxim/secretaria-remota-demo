@@ -1,0 +1,2 @@
+# Line endings: stored as LF in the repository whatever the OS; Git converts on checkout.
+* text=auto
