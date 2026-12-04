@@ -3,7 +3,7 @@
 Roteiro para levar o sistema da demonstração (dados fictícios, Vercel + Neon) para a produção da médica. Fonte: seção 16 do `CLAUDE.md`; os dois mudam juntos. A versão completa, com variáveis e comandos, chega no marco D5.
 
 1. **Contas no nome da médica:** domínio, servidor VPS no Brasil, e-mail, conta do WhatsApp (e Google, se ligado).
-2. **Servidor:** subir com `docker-compose.prod.yml`, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.** O IP do cliente (limites de login e de requisições) vem de `X-Forwarded-For`: só o proxy (Caddy) pode falar com o app, a porta do app não fica exposta, e o proxy é o único confiável para esse cabeçalho.
+2. **Servidor:** subir com `docker-compose.prod.yml`, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.** O IP do cliente (limites de login e de requisições) vem de `X-Forwarded-For`: só o proxy (Caddy) pode falar com o app, a porta do app não fica exposta, e o proxy é o único confiável para esse cabeçalho. O `Caddyfile` não liga log de acesso; se ele for ligado, os logs passam a guardar o token dos links (`/consulta/<token>`): definir a retenção e mascarar esse caminho antes.
 3. **Variáveis de produção:** `DEMO_MODE=false`, `JOBS_DRIVER=worker`, provedores reais, chaves novas e fortes.
 4. **Usuários:** ligar o 2FA, criar os usuários reais (médica e secretária) e apagar os usuários fictícios.
 5. **Cadastros:** tipos de consulta, horários, endereço do consultório, textos aprovados (FAQ, urgência, política de privacidade, consentimento) e importação da agenda real por CSV. Endereço e texto de consentimento ficam na tabela `settings`, editáveis pela médica numa tela (ainda a construir). **Fora da demonstração, o agendamento online fica fechado até existir um texto de consentimento aprovado pela médica** (só existe o texto fictício da demonstração; nenhum paciente real pode aceitá-lo).
@@ -18,6 +18,11 @@ Itens em aberto na seção 14 do `CLAUDE.md` que precisam estar resolvidos antes
 
 - **Política de cobrança e de faltas:** decisão da médica (taxa por cancelar ou remarcar fora do prazo, tratamento de faltas). Hoje o link só bloqueia, sem cobrar.
 - **Endereço e consentimento em `settings`:** com tela de edição para a médica (ver passo 5).
-- **Revogação de link:** versão de token por consulta, para invalidar o link de uma consulta sem trocar o `SESSION_SECRET`.
+- **Revogação de link (`token_version`):** versão de token por consulta, incluída no link; remarcar e cancelar aumentam a versão. Até lá, o link antigo continua valendo depois de remarcar.
+- **Confirmação do telefone por código:** consulta marcada online só fica firme depois de confirmada por um código enviado ao telefone; sem confirmação no prazo, o horário é liberado. Sem isso, a agenda pública pode ser ocupada com números inventados.
+- **Limite total diário de agendamentos online:** configurável pela médica, com alerta para ela quando for atingido.
+- **Consentimento sem prova de titularidade (LGPD):** quem souber nome e telefone de um paciente pode agendar e gerar um registro de consentimento em nome dele. A confirmação por código resolve; até lá, decisão da médica sobre como tratar esse registro.
+- **Logs com o token do link:** ver passo 2 (retenção dos logs do proxy e máscara de `/consulta/*`).
+- **Limite por telefone em janela fixa:** aceito e documentado (perto da virada da janela, um telefone pode fazer até o dobro); não bloqueia a produção.
 - **Tela de auditoria das leituras pelo link:** extra no D5, obrigatória em produção.
 - **No D5:** política de conteúdo (CSP), testes de acessibilidade (axe) e e2e do seletor de dia nas páginas públicas.
