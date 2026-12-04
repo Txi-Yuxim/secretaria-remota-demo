@@ -6,5 +6,5 @@ export const dynamic = 'force-dynamic';
 export default function robots(): MetadataRoute.Robots {
   return demoModeFromEnv()
     ? { rules: { userAgent: '*', disallow: '/' } }
-    : { rules: { userAgent: '*', allow: '/', disallow: ['/painel', '/api'] } };
+    : { rules: { userAgent: '*', allow: '/', disallow: ['/painel', '/api', '/consulta'] } };
 }

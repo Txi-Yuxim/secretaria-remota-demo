@@ -35,6 +35,8 @@ export default defineConfig({
       APP_BASE_URL: process.env.APP_BASE_URL!,
       DEMO_MODE: process.env.DEMO_MODE!,
       MESSAGING_PROVIDER: process.env.MESSAGING_PROVIDER!,
+      MEETING_LINK_PROVIDER: process.env.MEETING_LINK_PROVIDER!,
+      STATIC_MEETING_URL: process.env.STATIC_MEETING_URL!,
       SESSION_SECRET: process.env.SESSION_SECRET!,
       RATE_LIMIT_SECRET: process.env.RATE_LIMIT_SECRET!,
       ENCRYPTION_KEY: process.env.ENCRYPTION_KEY!,

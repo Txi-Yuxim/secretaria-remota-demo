@@ -8,8 +8,14 @@ export default function HomePage() {
         Agenda do consultório, agendamento online, lembretes e atendimento de dúvidas frequentes.
       </p>
       <Link
-        href="/entrar"
+        href="/agendar"
         className="rounded-lg bg-brand-600 px-4 py-3 text-center font-medium text-white hover:bg-brand-700"
+      >
+        Agendar consulta
+      </Link>
+      <Link
+        href="/entrar"
+        className="rounded-lg border border-slate-300 px-4 py-3 text-center font-medium text-slate-900 hover:bg-slate-100"
       >
         Entrar no painel
       </Link>

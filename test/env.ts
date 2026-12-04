@@ -12,6 +12,8 @@ export function loadTestEnv(): void {
   process.env.APP_BASE_URL ??= 'http://localhost:3100';
   process.env.DEMO_MODE ??= 'true';
   process.env.MESSAGING_PROVIDER ??= 'demo';
+  process.env.MEETING_LINK_PROVIDER ??= 'static';
+  process.env.STATIC_MEETING_URL ??= 'https://sala.example.com/consulta-demo';
   // Throwaway values generated per run; never real secrets.
   process.env.SESSION_SECRET ??= randomBytes(32).toString('base64');
   process.env.RATE_LIMIT_SECRET ??= randomBytes(32).toString('base64');
