@@ -29,6 +29,16 @@ COPY scripts/migrate.mjs ./scripts/migrate.mjs
 USER node
 CMD ["node", "scripts/migrate.mjs"]
 
+# Background jobs (JOBS_DRIVER=worker): runs the TypeScript sources with tsx.
+FROM base AS worker
+ENV NODE_ENV=production
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json tsconfig.json ./
+COPY src ./src
+COPY scripts/worker.ts ./scripts/worker.ts
+USER node
+CMD ["node", "--import", "tsx", "scripts/worker.ts"]
+
 FROM base AS runner
 ENV NODE_ENV=production \
     PORT=3000 \

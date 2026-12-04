@@ -93,6 +93,7 @@ jobs:
           POSTGRES_PASSWORD=ci APP_DOMAIN=localhost docker compose -f docker-compose.prod.yml config --quiet
       - run: docker build --target migrator -t secretaria-migrator .
       - run: docker build --target runner -t secretaria-app .
+      - run: docker build --target worker -t secretaria-worker .
       - name: Migrate and boot the image (demo config)
         run: |
           docker run --network host -e DATABASE_URL="$SMOKE_DB" secretaria-migrator

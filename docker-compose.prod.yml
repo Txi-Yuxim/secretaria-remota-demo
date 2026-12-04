@@ -1,6 +1,7 @@
 # Production on a VPS: Postgres + migrations + app + Caddy (automatic HTTPS).
 # Usage: docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
-# See docs/MIGRATION.md (D5). The background jobs worker (JOBS_DRIVER=worker) is added in D3.
+# See docs/MIGRATION.md (D5). With JOBS_DRIVER=worker, the "worker" service runs reminders,
+# notices, waiting-list offers and cleanup every minute.
 
 services:
   db:
@@ -43,6 +44,18 @@ services:
         condition: service_completed_successfully
     expose:
       - '3000'
+
+  worker:
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    env_file:
+      - path: .env.production
+        required: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   caddy:
     image: caddy:2-alpine
