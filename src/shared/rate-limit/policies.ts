@@ -22,7 +22,26 @@ export const RATE_LIMITS = {
   publicLinkAction: { limit: 60, windowSeconds: 15 * 60 },
   /** Any panel server action. Per IP, not per user: in the demo everyone shares two users. */
   panelAction: { limit: 120, windowSeconds: 60 },
+  /** The demo's "Avançar o tempo" and "Voltar ao horário real" buttons. */
+  demoClock: { limit: 10, windowSeconds: 10 * 60 },
+  /** Calls to /api/jobs/run (also protected by CRON_SECRET). */
+  jobsRun: { limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitRule>;
+
+/**
+ * The longest window any limit uses, in seconds: a counter whose window started longer ago than
+ * this is closed and can be deleted (maintenance job).
+ */
+export function longestRateLimitWindowSeconds(
+  config: Pick<AppConfig, 'loginLimits' | 'bookingPhoneLimit' | 'panelPageLimit'>,
+): number {
+  return Math.max(
+    ...Object.values(RATE_LIMITS).map((rule) => rule.windowSeconds),
+    config.loginLimits.windowSeconds,
+    config.bookingPhoneLimit.windowSeconds,
+    config.panelPageLimit.windowSeconds,
+  );
+}
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;
 
