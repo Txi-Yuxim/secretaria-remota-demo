@@ -24,6 +24,15 @@ describe('scheduling settings form', () => {
     );
   });
 
+  it.each(['reminderDayBeforeHour', 'reminderHoursBefore'])(
+    '%s says a change only applies to appointments booked or moved after it',
+    (key) => {
+      const field = SCHEDULING_SETTING_FIELDS.find((f) => f.key === key)!;
+      expect(field.hint).toContain('Vale para consultas marcadas ou remarcadas depois da mudança');
+      expect(field.hint).toContain('os lembretes já programados não mudam');
+    },
+  );
+
   it('reads whole numbers within the limits', () => {
     expect(parseSchedulingSettingsForm(valid)).toEqual({
       ok: true,

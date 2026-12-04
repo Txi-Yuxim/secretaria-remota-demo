@@ -157,7 +157,7 @@ export const SCHEDULING_SETTING_FIELDS: readonly SchedulingSettingField[] = [
     unit: 'horas',
     min: 0,
     max: 23,
-    hint: 'Ex.: 18 = o lembrete sai às 18:00 do dia anterior.',
+    hint: 'Ex.: 18 = o lembrete sai às 18:00 do dia anterior. Vale para consultas marcadas ou remarcadas depois da mudança; os lembretes já programados não mudam.',
   },
   {
     key: 'reminderHoursBefore',
@@ -165,7 +165,7 @@ export const SCHEDULING_SETTING_FIELDS: readonly SchedulingSettingField[] = [
     unit: 'horas',
     min: 1,
     max: 12,
-    hint: 'Ex.: 3 = o lembrete sai 3 horas antes do horário.',
+    hint: 'Ex.: 3 = o lembrete sai 3 horas antes do horário. Vale para consultas marcadas ou remarcadas depois da mudança; os lembretes já programados não mudam.',
   },
   {
     key: 'waitlistOfferMinutes',
