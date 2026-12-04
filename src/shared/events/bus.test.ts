@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createEventBus } from './bus';
+import { createDeferredBus, createEventBus } from './bus';
 
 describe('event bus', () => {
   it('delivers payloads to every subscriber of the type, and only to them', async () => {
@@ -35,6 +35,38 @@ describe('event bus', () => {
     const unsubscribe = bus.subscribe('appointment.confirmed', handler);
     unsubscribe();
     await bus.publish('appointment.confirmed', { appointmentId: 'a1' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('deferred bus', () => {
+  it('holds events until flush, then delivers them in order', async () => {
+    const target = createEventBus();
+    const seen: string[] = [];
+    target.subscribe('appointment.created', (p) => {
+      seen.push(`created ${p.appointmentId}`);
+    });
+    target.subscribe('appointment.cancelled', (p) => {
+      seen.push(`cancelled ${p.appointmentId}`);
+    });
+    const deferred = createDeferredBus(target);
+
+    await deferred.publish('appointment.created', { appointmentId: 'a1' });
+    await deferred.publish('appointment.cancelled', { appointmentId: 'a1' });
+    expect(seen).toEqual([]);
+
+    await deferred.flush();
+    expect(seen).toEqual(['created a1', 'cancelled a1']);
+    await deferred.flush();
+    expect(seen).toHaveLength(2);
+  });
+
+  it('drops nothing on the floor when it is never flushed (rolled-back work)', async () => {
+    const target = createEventBus();
+    const handler = vi.fn();
+    target.subscribe('appointment.created', handler);
+    const deferred = createDeferredBus(target);
+    await deferred.publish('appointment.created', { appointmentId: 'a1' });
     expect(handler).not.toHaveBeenCalled();
   });
 });

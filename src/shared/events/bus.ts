@@ -50,3 +50,28 @@ export function createEventBus(): EventBus {
 
 /** The app-wide bus. Modules subscribe at startup. */
 export const eventBus = createEventBus();
+
+/**
+ * Collects events published inside a transaction and hands them to `target` only on `flush`,
+ * so nothing is announced for work that ends up rolled back. Subscriptions go to `target`.
+ */
+export function createDeferredBus(target: EventBus): EventBus & { flush(): Promise<void> } {
+  const pending: { type: DomainEventType; payload: DomainEventMap[DomainEventType] }[] = [];
+  return {
+    subscribe: (type, handler) => target.subscribe(type, handler),
+    async publish(type, payload) {
+      pending.push({ type, payload });
+    },
+    async flush() {
+      const errors: unknown[] = [];
+      for (const { type, payload } of pending.splice(0)) {
+        try {
+          await target.publish(type, payload);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      if (errors.length > 0) throw new AggregateError(errors, 'deferred event handlers failed');
+    },
+  };
+}

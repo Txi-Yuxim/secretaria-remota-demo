@@ -137,6 +137,8 @@ export const appointments = pgTable(
     source: appointmentSource('source').notNull(),
     googleEventId: text('google_event_id'),
     rescheduleCount: integer('reschedule_count').notNull().default(0),
+    /** Reschedules made by the patient through the secure link; limited by the settings. */
+    patientRescheduleCount: integer('patient_reschedule_count').notNull().default(0),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

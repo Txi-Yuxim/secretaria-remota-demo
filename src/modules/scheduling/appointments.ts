@@ -72,6 +72,16 @@ export interface AppointmentContext {
   events?: EventBus;
 }
 
+/**
+ * Extra rules for a change, checked inside the transaction on the locked row, so they hold
+ * even when two requests race. Throw to refuse. Used by the patient's secure link (D2).
+ */
+export interface ChangeOptions {
+  check?: (current: Appointment) => void;
+  /** The patient moved it through the secure link: counts toward their reschedule allowance. */
+  byPatient?: boolean;
+}
+
 const OPEN_STATUSES: readonly AppointmentStatus[] = ['scheduled', 'confirmed'];
 
 /** The database refuses overlapping appointments; this turns that refusal into a clear error. */
@@ -196,11 +206,13 @@ export async function rescheduleAppointment(
   startsAt: Date,
   ctx: AppointmentContext,
   db: DbOrTx = getDb(),
+  options: ChangeOptions = {},
 ): Promise<Appointment> {
   if (startsAt <= ctx.now) throw new AppointmentError('past_start');
   const { row, previous } = await db
     .transaction(async (tx) => {
       const current = await lockOpenAppointment(id, tx);
+      options.check?.(current);
       const duration = current.endsAt.getTime() - current.startsAt.getTime();
       const [row] = await tx
         .update(appointments)
@@ -209,6 +221,7 @@ export async function rescheduleAppointment(
           endsAt: new Date(startsAt.getTime() + duration),
           status: 'scheduled',
           rescheduleCount: current.rescheduleCount + 1,
+          patientRescheduleCount: current.patientRescheduleCount + (options.byPatient ? 1 : 0),
           updatedAt: ctx.now,
         })
         .where(eq(appointments.id, id))
@@ -219,7 +232,10 @@ export async function rescheduleAppointment(
           action: 'appointment.rescheduled',
           entityType: 'appointment',
           entityId: id,
-          metadata: { previousStartsAt: current.startsAt.toISOString() },
+          metadata: {
+            previousStartsAt: current.startsAt.toISOString(),
+            ...(options.byPatient ? { byPatient: true } : {}),
+          },
         },
         tx,
       );
@@ -285,9 +301,11 @@ export async function cancelAppointment(
   id: string,
   ctx: AppointmentContext,
   db: DbOrTx = getDb(),
+  options: Pick<ChangeOptions, 'check'> = {},
 ): Promise<Appointment> {
   const row = await db.transaction(async (tx) => {
-    await lockOpenAppointment(id, tx);
+    const current = await lockOpenAppointment(id, tx);
+    options.check?.(current);
     const [row] = await tx
       .update(appointments)
       .set({ status: 'cancelled', cancelledAt: ctx.now, updatedAt: ctx.now })
@@ -325,9 +343,11 @@ export async function setAppointmentStatus(
   status: ManualStatus,
   ctx: AppointmentContext,
   db: DbOrTx = getDb(),
+  options: Pick<ChangeOptions, 'check'> = {},
 ): Promise<Appointment> {
   const row = await db.transaction(async (tx) => {
     const current = await lockOpenAppointment(id, tx);
+    options.check?.(current);
     if (status === 'confirmed' && current.status === 'confirmed') return current;
     if (status !== 'confirmed' && current.startsAt > ctx.now) {
       throw new AppointmentError('not_started');
