@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
 import { recordAudit, type AuditActor } from '@/modules/audit/audit';
 import { createMeetingLinkProvider } from '@/modules/calendar-sync';
 import { patients } from '@/modules/patients/schema';
@@ -80,6 +80,24 @@ export interface ChangeOptions {
   check?: (current: Appointment) => void;
   /** The patient moved it through the secure link: counts toward their reschedule allowance. */
   byPatient?: boolean;
+  /**
+   * Runs inside the transaction once the professional's agenda is locked, right before the
+   * write. Rules that look at other appointments (such as the minimum gap) belong here, so two
+   * simultaneous requests cannot both pass them. Throw to refuse.
+   */
+  beforeWrite?: (tx: DbOrTx) => Promise<void>;
+}
+
+/**
+ * Serializes writes to one professional's agenda until the transaction ends
+ * (`pg_advisory_xact_lock`, plain Postgres). The no-overlap constraint already stops double
+ * booking; this lock is what makes rules that look at neighbouring appointments, such as the
+ * minimum gap, hold when two requests arrive at the same time.
+ */
+export async function lockProfessionalAgenda(professionalId: string, tx: DbOrTx): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`agenda:${professionalId}`}, 0))`,
+  );
 }
 
 const OPEN_STATUSES: readonly AppointmentStatus[] = ['scheduled', 'confirmed'];
@@ -146,6 +164,7 @@ export async function createAppointment(
   input: CreateAppointmentInput,
   ctx: AppointmentContext,
   db: DbOrTx = getDb(),
+  options: Pick<ChangeOptions, 'beforeWrite'> = {},
 ): Promise<Appointment> {
   if (input.startsAt <= ctx.now) throw new AppointmentError('past_start');
   const created = await db
@@ -155,6 +174,9 @@ export async function createAppointment(
         .from(serviceTypes)
         .where(and(eq(serviceTypes.id, input.serviceTypeId), eq(serviceTypes.active, true)));
       if (!type) throw new AppointmentError('inactive_type');
+      const professionalId = await getProfessionalId(tx);
+      await lockProfessionalAgenda(professionalId, tx);
+      await options.beforeWrite?.(tx);
 
       const patientId =
         'id' in input.patient
@@ -173,7 +195,7 @@ export async function createAppointment(
         .insert(appointments)
         .values({
           id,
-          professionalId: await getProfessionalId(tx),
+          professionalId,
           patientId,
           serviceTypeId: type.id,
           startsAt: input.startsAt,
@@ -211,8 +233,16 @@ export async function rescheduleAppointment(
   if (startsAt <= ctx.now) throw new AppointmentError('past_start');
   const { row, previous } = await db
     .transaction(async (tx) => {
+      // Agenda lock first, then the row: the same order as a new booking, so no deadlock.
+      const [owner] = await tx
+        .select({ professionalId: appointments.professionalId })
+        .from(appointments)
+        .where(eq(appointments.id, id));
+      if (!owner) throw new AppointmentError('not_found');
+      await lockProfessionalAgenda(owner.professionalId, tx);
       const current = await lockOpenAppointment(id, tx);
       options.check?.(current);
+      await options.beforeWrite?.(tx);
       const duration = current.endsAt.getTime() - current.startsAt.getTime();
       const [row] = await tx
         .update(appointments)

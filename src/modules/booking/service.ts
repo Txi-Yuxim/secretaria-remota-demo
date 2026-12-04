@@ -187,6 +187,11 @@ async function isOfferedSlot(
   return slots.some((slot) => slot.getTime() === startsAt.getTime());
 }
 
+/** Refuses a time the page would not offer now. Call it with the agenda locked. */
+async function requireOfferedSlot(...args: Parameters<typeof isOfferedSlot>): Promise<void> {
+  if (!(await isOfferedSlot(...args))) throw new BookingError('slot_unavailable');
+}
+
 // --- Booking -----------------------------------------------------------------------------
 
 /** What the public form sends. Sizes are capped before anything else looks at it. */
@@ -251,7 +256,6 @@ export async function bookAppointment(
     .where(and(eq(serviceTypes.id, input.serviceTypeId), eq(serviceTypes.active, true)));
   if (!type) throw new BookingError('inactive_type');
   const startsAt = new Date(input.startsAt);
-  if (!(await isOfferedSlot(type, startsAt, ctx, db))) throw new BookingError('slot_unavailable');
 
   // Events only go out once everything below is committed.
   const deferred = createDeferredBus(ctx.events ?? eventBus);
@@ -267,6 +271,9 @@ export async function bookAppointment(
         },
         appointmentContext(ctx, deferred),
         tx,
+        // Checked with the agenda locked: two simultaneous requests for neighbouring times
+        // cannot both pass the minimum gap.
+        { beforeWrite: (locked) => requireOfferedSlot(type, startsAt, ctx, locked) },
       );
       await recordConsent(
         {
@@ -406,17 +413,17 @@ export async function applyLinkAction(
         const view = await loadLinkView(id, ctx, db, settings);
         if (view.permissions.reschedule) throw new BookingError(view.permissions.reschedule);
         const duration = (view.endsAt.getTime() - view.startsAt.getTime()) / 60_000;
-        const offered = await isOfferedSlot(
-          { id: view.serviceTypeId, durationMinutes: duration },
-          request.startsAt,
-          ctx,
-          db,
-          { excludeAppointmentId: id, settings },
-        );
-        if (!offered) throw new BookingError('slot_unavailable');
         const moved = await rescheduleAppointment(id, request.startsAt, actx, db, {
           byPatient: true,
           check: guard((p) => p.reschedule, settings, ctx.now),
+          beforeWrite: (locked) =>
+            requireOfferedSlot(
+              { id: view.serviceTypeId, durationMinutes: duration },
+              request.startsAt,
+              ctx,
+              locked,
+              { excludeAppointmentId: id, settings },
+            ),
         });
         return { token: signFor(moved, ctx) };
       }

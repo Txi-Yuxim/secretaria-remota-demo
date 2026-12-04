@@ -209,6 +209,46 @@ describe('online booking', () => {
     expect(seen).toHaveLength(1);
   });
 
+  describe('minimum gap between appointments under concurrency', () => {
+    // With a 5-minute grid, 09:00 (until 09:50) and 09:55 do not overlap, but are only
+    // 5 minutes apart: the 10-minute gap allows one of them, never both.
+    const nineFiftyFive = '2026-12-08T12:55:00.000Z';
+    const igor = { name: 'Igor Exemplo', phone: '+55 00 90000-0102' };
+
+    beforeEach(async () => {
+      await saveSchedulingSettings({ slotStepMinutes: 5 }, { type: 'system' });
+    });
+
+    it('lets only one of two simultaneous bookings of neighbouring times through', async () => {
+      for (let round = 0; round < 5; round++) {
+        await getDb().delete(consents);
+        await getDb().delete(appointments);
+        const results = await Promise.allSettled([
+          bookAppointment(request(), ctxAt()),
+          bookAppointment(request({ ...igor, startsAt: nineFiftyFive }), ctxAt()),
+        ]);
+        expect(
+          results.filter((r) => r.status === 'fulfilled'),
+          `round ${round}`,
+        ).toHaveLength(1);
+        const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(failed.reason).toMatchObject({ code: 'slot_unavailable' });
+      }
+    });
+
+    it('a patient moving next to a simultaneous new booking: only one gets through', async () => {
+      const { token } = await bookAppointment(
+        request({ startsAt: '2026-12-08T17:00:00.000Z' }),
+        ctxAt(),
+      );
+      const results = await Promise.allSettled([
+        applyLinkAction(token, { action: 'reschedule', startsAt: new Date(tuesday9) }, ctxAt()),
+        bookAppointment(request({ ...igor, startsAt: nineFiftyFive }), ctxAt()),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    });
+  });
+
   it('reuses a known patient (same phone and name) without changing their data', async () => {
     const first = await bookAppointment(request(), ctxAt());
     const second = await bookAppointment(
