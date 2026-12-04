@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { MODALITY_LABELS } from '@/modules/scheduling/availability-input';
 import { STATUS_LABELS, type AppointmentListItem } from '@/modules/scheduling/appointments';
 import type { AppointmentStatus } from '@/modules/scheduling/schema';
-import { formatTime } from '@/shared/time/zoned';
+import { formatDayMonth, formatTime, toLocalDate } from '@/shared/time/zoned';
 
 const STATUS_STYLES: Record<AppointmentStatus, string> = {
   scheduled: 'bg-sky-100 text-sky-900',
@@ -20,7 +20,14 @@ export function StatusBadge({ status }: { status: AppointmentStatus }) {
   );
 }
 
-export function AppointmentCard({ item }: { item: AppointmentListItem }) {
+/** `showDate`: for lists that span several days (the panel's follow-ups). */
+export function AppointmentCard({
+  item,
+  showDate = false,
+}: {
+  item: AppointmentListItem;
+  showDate?: boolean;
+}) {
   const cancelled = item.status === 'cancelled';
   return (
     <Link
@@ -30,6 +37,11 @@ export function AppointmentCard({ item }: { item: AppointmentListItem }) {
       }`}
     >
       <span className="w-14 shrink-0 font-mono text-sm font-semibold tabular-nums">
+        {showDate && (
+          <span className="block font-normal text-slate-600">
+            {formatDayMonth(toLocalDate(item.startsAt))}
+          </span>
+        )}
         {formatTime(item.startsAt)}
         <span className="block font-normal text-slate-500">{formatTime(item.endsAt)}</span>
       </span>

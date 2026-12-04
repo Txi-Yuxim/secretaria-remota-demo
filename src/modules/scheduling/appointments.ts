@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, lt, lte, sql } from 'drizzle-orm';
 import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { createMeetingLinkProvider } from '@/modules/calendar-sync';
 import { patients } from '@/modules/patients/schema';
@@ -538,6 +538,65 @@ export async function listPatientAppointments(
     .where(and(eq(appointments.patientId, patientId), gt(appointments.endsAt, from)))
     .orderBy(asc(appointments.startsAt))
     .limit(50);
+}
+
+/** "Pending confirmation": not confirmed yet and starting within this window. */
+export const PENDING_CONFIRMATION_WINDOW_MS = 48 * 60 * 60_000;
+/** No-shows the panel lists, counted back from now. */
+export const NO_SHOW_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
+
+export interface FollowUps {
+  /** Starting soon (within PENDING_CONFIRMATION_WINDOW_MS) and still not confirmed. */
+  pendingConfirmations: AppointmentListItem[];
+  /** Marked as no-show in the last NO_SHOW_LOOKBACK_MS, newest first. */
+  noShows: AppointmentListItem[];
+}
+
+/** What the team should follow up on (panel home). Audited as one read of patient data. */
+export async function listFollowUps(
+  now: Date,
+  ctx: { actor: AuditActor },
+  db: DbOrTx = getDb(),
+): Promise<FollowUps> {
+  const base = () =>
+    db
+      .select(listColumns)
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId))
+      .innerJoin(serviceTypes, eq(serviceTypes.id, appointments.serviceTypeId));
+  const pendingConfirmations = await base()
+    .where(
+      and(
+        eq(appointments.status, 'scheduled'),
+        gt(appointments.startsAt, now),
+        lte(appointments.startsAt, new Date(now.getTime() + PENDING_CONFIRMATION_WINDOW_MS)),
+      ),
+    )
+    .orderBy(asc(appointments.startsAt))
+    .limit(50);
+  const noShows = await base()
+    .where(
+      and(
+        eq(appointments.status, 'no_show'),
+        gte(appointments.startsAt, new Date(now.getTime() - NO_SHOW_LOOKBACK_MS)),
+        lte(appointments.startsAt, now),
+      ),
+    )
+    .orderBy(desc(appointments.startsAt))
+    .limit(50);
+  await recordAudit(
+    {
+      actor: ctx.actor,
+      action: 'appointment.list',
+      entityType: 'appointment',
+      metadata: {
+        view: 'follow_ups',
+        results: pendingConfirmations.length + noShows.length,
+      },
+    },
+    db,
+  );
+  return { pendingConfirmations, noShows };
 }
 
 export const STATUS_LABELS: Record<AppointmentStatus, string> = {

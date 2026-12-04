@@ -237,6 +237,13 @@ export default async function MyAgendaPage({ searchParams }: { searchParams: Sea
           <li>Horários oferecidos a cada {settings.slotStepMinutes} min</li>
           <li>Prazo para cancelar ou remarcar sem custo: {settings.cancelDeadlineHours} h</li>
           <li>Remarcações permitidas pelo paciente: {settings.maxReschedules}</li>
+          <li>
+            Lembretes: na véspera às {settings.reminderDayBeforeHour}:00 e{' '}
+            {settings.reminderHoursBefore} h antes
+          </li>
+          <li>
+            Prazo para aceitar um horário da lista de espera: {settings.waitlistOfferMinutes} min
+          </li>
         </ul>
         {user.role === 'owner' ? (
           <Link href="/painel/configuracoes" className="text-sm text-brand-700 underline">
