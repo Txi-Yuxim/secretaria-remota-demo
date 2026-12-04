@@ -208,3 +208,55 @@ test('weekly period until midnight shows 24:00 when edited', async ({ page }) =>
   await expect(editForm.getByRole('status')).toHaveText('Horário atualizado.');
   await expect(main(page).getByText(/domingo\s*18:00–24:00/)).toBeVisible();
 });
+
+async function bookAt(page: Page, day: string, time: string, name: string, phone: string) {
+  await page.goto(`/painel/agenda/nova?data=${day}`);
+  const form = page.getByRole('form', { name: 'Marcar consulta' });
+  await form.getByLabel('Outro horário (encaixe)').fill(time);
+  await form.getByRole('button', { name: 'Paciente novo' }).click();
+  await form.getByLabel('Nome').fill(name);
+  await form.getByLabel('Telefone (WhatsApp)').fill(phone);
+  await form.getByRole('button', { name: 'Marcar consulta' }).click();
+  await expect(page).toHaveURL(/criada=1$/);
+}
+
+test('a block over booked appointments: the team keeps one and cancels the other', async ({
+  page,
+}) => {
+  const day = futureWeekday(5, 3);
+  await loginAs(page, 'secretária');
+  await bookAt(page, day, '09:00', 'Olga Exemplo', '+55 00 90000-0107');
+  await bookAt(page, day, '15:00', 'Paulo Exemplo', '+55 00 90000-0108');
+
+  await page.goto('/painel/minha-agenda');
+  await main(page).getByText('+ Novo bloqueio ou extra').click();
+  const blockForm = page.getByRole('form', { name: 'Novo bloqueio ou extra' });
+  await blockForm.getByLabel('De (data)').fill(day);
+  await blockForm.getByLabel('Descrição (opcional)').fill('Viagem');
+  await blockForm.getByRole('button', { name: 'Cadastrar' }).click();
+
+  // Nothing is cancelled on its own: the team sees the list and decides.
+  await expect(page).toHaveURL(/\/painel\/minha-agenda\/bloqueios\/[0-9a-f-]+$/);
+  await expect(main(page).getByRole('status')).toContainText('Há 2 consultas marcadas');
+  await main(page)
+    .getByRole('group', { name: /Olga Exemplo/ })
+    .getByLabel('Manter')
+    .check();
+  await main(page)
+    .getByRole('group', { name: /Paulo Exemplo/ })
+    .getByLabel('Cancelar')
+    .check();
+  await main(page).getByRole('button', { name: 'Aplicar decisões' }).click();
+
+  await expect(page).toHaveURL(/\/painel\/minha-agenda\?mantidas=1&canceladas=1$/);
+  await expect(main(page).getByRole('status')).toHaveText(
+    'Decisões aplicadas: 1 consulta mantida, 1 cancelada.',
+  );
+  await expect(
+    main(page).getByRole('link', { name: /1 consulta marcada neste período/ }),
+  ).toBeVisible();
+
+  await page.goto(`/painel/agenda?data=${day}`);
+  await expect(main(page).getByRole('link', { name: /Olga Exemplo.*Agendada/ })).toBeVisible();
+  await expect(main(page).getByRole('link', { name: /Paulo Exemplo.*Cancelada/ })).toBeVisible();
+});

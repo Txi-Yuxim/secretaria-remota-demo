@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { requireUser } from '@/modules/auth/next';
 import {
   END_TIME_PATTERN,
@@ -11,6 +12,7 @@ import {
   listRules,
   listServiceTypes,
 } from '@/modules/scheduling/availability';
+import { countBlockConflicts } from '@/modules/scheduling/block-conflicts';
 import type {
   AvailabilityException,
   AvailabilityRule,
@@ -25,7 +27,7 @@ import {
   toLocalDate,
   weekdayName,
 } from '@/shared/time/zoned';
-import { PANEL_ROLES } from '../_lib/context';
+import { PANEL_ROLES, param } from '../_lib/context';
 import { ActionForm } from '../_ui/action-form';
 import { CheckboxField, Hidden, SelectField, TextField } from '../_ui/fields';
 import { ui } from '../_ui/styles';
@@ -42,8 +44,11 @@ export const metadata: Metadata = { title: 'Minha agenda' };
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: weekdayName(d) }));
 const MODALITIES = Object.entries(MODALITY_LABELS).map(([value, label]) => ({ value, label }));
 
-export default async function MyAgendaPage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function MyAgendaPage({ searchParams }: { searchParams: SearchParams }) {
   await requireUser(PANEL_ROLES);
+  const query = await searchParams;
   const now = systemClock.now();
   const professionalId = await getProfessionalId();
   const [types, rules, exceptions, settings] = await Promise.all([
@@ -55,6 +60,11 @@ export default async function MyAgendaPage() {
     }),
     getSchedulingSettings(),
   ]);
+  const conflictCounts = await countBlockConflicts(exceptions);
+  const kept = Number(param(query.mantidas));
+  const cancelled = Number(param(query.canceladas));
+  const decided =
+    param(query.mantidas) !== '' && Number.isInteger(kept) && Number.isInteger(cancelled);
   const typeOptions = [
     { value: '', label: 'Todos os tipos' },
     ...types.filter((t) => t.active).map((t) => ({ value: t.id, label: t.name })),
@@ -63,6 +73,12 @@ export default async function MyAgendaPage() {
   return (
     <main className="flex flex-col gap-8 px-4 py-6">
       <h1 className={ui.h1}>Minha agenda</h1>
+      {decided && (
+        <p role="status" className="rounded-lg bg-green-100 px-3 py-2 text-green-900">
+          Decisões aplicadas: {kept === 1 ? '1 consulta mantida' : `${kept} consultas mantidas`},{' '}
+          {cancelled === 1 ? '1 cancelada' : `${cancelled} canceladas`}.
+        </p>
+      )}
 
       <section className={ui.section} aria-labelledby="types-title">
         <h2 id="types-title" className={ui.h2}>
@@ -184,6 +200,17 @@ export default async function MyAgendaPage() {
                   </ActionForm>
                 </div>
               </details>
+              {conflictCounts.has(exception.id) && (
+                <Link
+                  href={`/painel/minha-agenda/bloqueios/${exception.id}`}
+                  className="mt-2 block text-sm text-amber-900 underline"
+                >
+                  {conflictCounts.get(exception.id) === 1
+                    ? '1 consulta marcada neste período'
+                    : `${conflictCounts.get(exception.id)} consultas marcadas neste período`}{' '}
+                  · revisar
+                </Link>
+              )}
             </li>
           ))}
         </ul>
