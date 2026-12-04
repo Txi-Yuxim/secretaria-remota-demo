@@ -216,6 +216,11 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Quem recebe e responde os repasses (médica, secretária ou os dois).
 - Acordo escrito sobre manutenção, responsabilidade e LGPD entre desenvolvedor e médica.
 - Formato do CSV de importação da agenda atual: proposta documentada em `docs/csv-import.md` (D1). Ajustar quando a planilha real da médica chegar.
+- Política de cobrança e de faltas (decisão da médica): se há taxa por cancelar ou remarcar depois do prazo e o que acontece com quem falta. Hoje o link só bloqueia cancelar e remarcar depois do prazo, sem cobrar nada.
+- Endereço do consultório e texto de consentimento: passar para a tabela `settings`, com tela de edição para a médica. Hoje a página do link mostra só "Presencial", e o consentimento existe só como texto fictício no código.
+- Revogação de link: guardar uma versão de token por consulta, para invalidar o link de uma consulta sem trocar o `SESSION_SECRET` (que derruba todos). Hoje o link só deixa de valer pela validade.
+- Tela de auditoria das leituras pelo link (`appointment.link_viewed`): extra no D5, obrigatória em produção.
+- No D5: política de conteúdo (CSP), testes de acessibilidade (axe) e e2e do seletor de dia ("Próximos dias"/"Dias anteriores") nas páginas públicas.
 - Decidido (D0): Node 26 LTS (suportado pela Vercel) em `.nvmrc`, `engines`, CI e Docker. TypeScript 6.0 e ESLint 9, porque `eslint-config-next` ainda não aceita TypeScript 7 nem ESLint 10. Postgres 19 na CI e no Docker, igual ao local.
 - Decidido (D0): senha com argon2id nativo do Node (sem dependência). Sessão guardada no banco (só o hash do token), cookie `HttpOnly`, `SameSite=Lax`, validade de 12 horas. Limites de login iguais em todos os modos: bloqueio por IP (todas as tentativas) e por par e-mail+IP (só falhas); por e-mail sozinho, só um atraso crescente antes de conferir a senha, nunca bloqueio da conta. Valores em `LOGIN_*` (padrão: janela de 15 min, 30 por IP, 5 falhas por par, atraso a partir de 10 falhas por e-mail, no máximo 5 s); a demonstração pode usar valores mais folgados.
 - Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC (segredo próprio, `RATE_LIMIT_SECRET`, diferente de `SESSION_SECRET`), sem IP nem e-mail em claro. Sem Redis.
