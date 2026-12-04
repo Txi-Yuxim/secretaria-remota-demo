@@ -38,7 +38,10 @@ export const scheduledJobs = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     /** What the job is about (e.g. `appointment:<id>`), to cancel its pending jobs together. */
     subject: text('subject'),
-    /** Last failure, short and without personal data. */
+    /**
+     * Last failure: the error's class and code only (e.g. `DrizzleQueryError (23505)`), never its
+     * message or the query's parameters. Failed jobs are deleted after FAILED_JOB_RETENTION_MS.
+     */
     lastError: text('last_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

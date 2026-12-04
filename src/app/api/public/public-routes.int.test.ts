@@ -1,5 +1,6 @@
-import { count } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { count, sql } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { publicPost } from '@/modules/booking/http';
 import { freeSlotsByDay } from '@/modules/booking/service';
 import { consents, patients } from '@/modules/patients/schema';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
@@ -273,5 +274,39 @@ describe('POST /api/public/appointment-links', () => {
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: 'slot_unavailable' });
+  });
+});
+
+describe('a failure inside a public route', () => {
+  it('logs only the class and code of the error, never the data in the query', async () => {
+    const NAME = 'Paciente Sigiloso Exemplo';
+    const TOKEN = 'eyJpIjoidGVzdGUifQ.dG9rZW4tZGUtdGVzdGUtc2lnaWxvc28';
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    let response: Response;
+    try {
+      response = await publicPost(post('/api/public/bookings', {}), 'publicBooking', async () => {
+        await getDb().execute(sql`select ${NAME}::int as n, ${TOKEN}::text as t`);
+        return new Response(null);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: 'internal',
+      message: 'Algo deu errado. Tente de novo em instantes.',
+    });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      message: 'public request failed',
+      error: { code: '22P02' },
+    });
+    expect(lines[0]).not.toContain(NAME);
+    expect(lines[0]).not.toContain(TOKEN);
+    expect(lines[0]).not.toMatch(/select|params/i);
   });
 });

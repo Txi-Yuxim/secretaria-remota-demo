@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import type { DbOrTx } from '../db/types';
-import { logger, redact } from '../logger';
+import { describeErrorSafely, logger } from '../logger';
 import { scheduledJobs, type ScheduledJob } from './schema';
 
 /**
@@ -118,19 +118,11 @@ export interface ProcessResult {
 }
 
 class UnknownJobTypeError extends Error {
+  readonly code = 'unknown_job_type';
   constructor(type: string) {
     super(`No handler for job type "${type}"`);
     this.name = 'UnknownJobTypeError';
   }
-}
-
-function describeError(error: unknown): string {
-  const safe = redact(error) as { name?: unknown; message?: unknown } | string;
-  const text =
-    typeof safe === 'object' && safe !== null && 'message' in safe
-      ? `${String(safe.name)}: ${String(safe.message)}`
-      : String(safe);
-  return text.slice(0, 500);
 }
 
 type Outcome = 'done' | 'retried' | 'failed' | 'empty';
@@ -173,7 +165,8 @@ async function runOne(
       return 'done';
     } catch (error) {
       const final = attempts >= job.maxAttempts;
-      const lastError = describeError(error);
+      // Class and code only: the message of a failed query carries its parameters (personal data).
+      const lastError = describeErrorSafely(error);
       await tx
         .update(scheduledJobs)
         .set({

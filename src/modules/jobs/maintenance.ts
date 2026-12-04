@@ -1,4 +1,4 @@
-import { and, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt, or } from 'drizzle-orm';
 import { sessions } from '@/modules/auth/schema';
 import type { AppConfig } from '@/shared/config/env';
 import type { DbOrTx } from '@/shared/db/types';
@@ -9,8 +9,11 @@ import { pruneRateLimits } from '@/shared/rate-limit/rate-limit';
 
 export const CLEANUP_JOB = 'maintenance.cleanup';
 
-/** Finished jobs are kept this long (to look into a problem), then deleted. */
+/** Done and cancelled jobs are kept this long (to look into a problem), then deleted. */
 export const FINISHED_JOB_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+/** Failed jobs are kept longer, for someone to notice and look into them, then deleted too. */
+export const FAILED_JOB_RETENTION_MS = 90 * 24 * 60 * 60_000;
 
 export type MaintenanceConfig = Pick<
   AppConfig,
@@ -23,7 +26,8 @@ export interface CleanupResult {
 }
 
 /**
- * Deletes expired sessions, rate-limit counters whose window is over and old finished jobs.
+ * Deletes expired sessions, rate-limit counters whose window is over and old finished jobs
+ * (done or cancelled after 30 days, failed after 90).
  * Uses real time: sessions and limits live in real time, even when the demo clock runs ahead.
  */
 export async function cleanup(
@@ -39,12 +43,19 @@ export async function cleanup(
     new Date(systemNow.getTime() - longestRateLimitWindowSeconds(config) * 1000),
     db,
   );
+  const before = (ms: number) => new Date(systemNow.getTime() - ms);
   const jobs = await db
     .delete(scheduledJobs)
     .where(
-      and(
-        inArray(scheduledJobs.status, ['done', 'cancelled']),
-        lt(scheduledJobs.finishedAt, new Date(systemNow.getTime() - FINISHED_JOB_RETENTION_MS)),
+      or(
+        and(
+          inArray(scheduledJobs.status, ['done', 'cancelled']),
+          lt(scheduledJobs.finishedAt, before(FINISHED_JOB_RETENTION_MS)),
+        ),
+        and(
+          eq(scheduledJobs.status, 'failed'),
+          lt(scheduledJobs.finishedAt, before(FAILED_JOB_RETENTION_MS)),
+        ),
       ),
     )
     .returning({ id: scheduledJobs.id });

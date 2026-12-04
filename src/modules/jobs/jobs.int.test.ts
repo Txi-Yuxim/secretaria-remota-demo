@@ -9,7 +9,7 @@ import { scheduledJobs } from '@/shared/jobs/schema';
 import { rateLimits } from '@/shared/rate-limit/schema';
 import { GET as jobsGet, POST as jobsPost } from '@/app/api/jobs/run/route';
 import { handleJobsRun, isAuthorizedCron } from './http';
-import { CLEANUP_JOB, cleanup } from './maintenance';
+import { CLEANUP_JOB, cleanup, FAILED_JOB_RETENTION_MS } from './maintenance';
 import { runDueJobs } from './index';
 
 const real = new Date('2026-12-07T12:00:00Z');
@@ -63,6 +63,27 @@ describe('cleanup job', () => {
     expect(await cleanup(real, config, getDb())).toEqual({ sessions: 1, jobs: 1 });
     expect((await getDb().select().from(sessions)).map((s) => s.id)).toEqual(['valid']);
     expect((await getDb().select().from(rateLimits)).map((r) => r.key)).toEqual(['current']);
+  });
+
+  it('deletes failed jobs once they are older than the retention for failures', async () => {
+    const day = 24 * 60 * 60_000;
+    for (const [key, age] of [
+      ['failed-old', FAILED_JOB_RETENTION_MS + day],
+      ['failed-recent', FAILED_JOB_RETENTION_MS - day],
+    ] as const) {
+      await enqueueJob(
+        { type: 'x', payload: {}, runAt: new Date(real.getTime() - age), idempotencyKey: key },
+        getDb(),
+      );
+      await getDb()
+        .update(scheduledJobs)
+        .set({ status: 'failed', finishedAt: new Date(real.getTime() - age) })
+        .where(eq(scheduledJobs.idempotencyKey, key));
+    }
+    expect(FAILED_JOB_RETENTION_MS).toBe(90 * day);
+    expect(await cleanup(real, configWith({}), getDb())).toMatchObject({ jobs: 1 });
+    const left = await getDb().select({ key: scheduledJobs.idempotencyKey }).from(scheduledJobs);
+    expect(left.map((j) => j.key)).toEqual(['failed-recent']);
   });
 
   it('is planned once a day by every run, in real time even when the demo clock is ahead', async () => {

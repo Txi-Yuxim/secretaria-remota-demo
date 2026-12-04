@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskCpf, maskEmail, maskPhone, redact } from './logger';
+import { describeErrorSafely, errorSummary, maskCpf, maskEmail, maskPhone, redact } from './logger';
 
 describe('masking', () => {
   it('masks e-mail, phone and CPF', () => {
@@ -29,6 +29,28 @@ describe('masking', () => {
     expect(text).not.toContain('90000-5678');
     expect(text).not.toContain('123.456.789-09');
     expect(text).not.toContain('c@example.com');
+  });
+
+  it('keeps only the class and code of an error, never its message', () => {
+    const cause = Object.assign(new Error('duplicate key value (Fulana Exemplo)'), {
+      code: '23505',
+    });
+    class DrizzleQueryError extends Error {}
+    const wrapped = new DrizzleQueryError(
+      'Failed query: insert ... params: Fulana Exemplo,tok.en',
+      {
+        cause,
+      },
+    );
+    expect(redact({ error: wrapped })).toEqual({
+      error: { name: 'DrizzleQueryError', code: '23505' },
+    });
+    expect(describeErrorSafely(wrapped)).toBe('DrizzleQueryError (23505)');
+    expect(describeErrorSafely(new TypeError('x for Fulana'))).toBe('TypeError');
+    // A "code" that could carry data is ignored.
+    expect(errorSummary(Object.assign(new Error('x'), { code: 'Fulana Exemplo, 123' }))).toEqual({
+      name: 'Error',
+    });
   });
 
   it('leaves ordinary values alone', () => {

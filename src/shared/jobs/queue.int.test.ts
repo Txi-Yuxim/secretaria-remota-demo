@@ -1,5 +1,5 @@
-import { count, eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { count, eq, sql } from 'drizzle-orm';
+import { describe, expect, it, vi } from 'vitest';
 import { settings } from '@/modules/settings/schema';
 import { getDb } from '../db/client';
 import { fixedClock } from '../clock';
@@ -102,9 +102,8 @@ describe('processDueJobs(now) with a fake clock', () => {
     const first = await jobRow('flaky');
     expect(first).toMatchObject({ status: 'pending', attempts: 1 });
     expect(first.runAt).toEqual(new Date(t0.getTime() + retryDelayMs(1)));
-    // The stored error never keeps a full phone number.
-    expect(first.lastError).toContain('***0001');
-    expect(first.lastError).not.toContain('900000001');
+    // Only the error's class is stored, never its text.
+    expect(first.lastError).toBe('Error');
 
     // Not due again until the backoff passes.
     expect(await processDueJobs(clock(later(0.5)), { handlers })).toMatchObject({ retried: 0 });
@@ -129,7 +128,35 @@ describe('processDueJobs(now) with a fake clock', () => {
   it('fails a job whose type has no handler', async () => {
     await enqueueJob(job('unknown', t0, { type: 'nobody.knows', maxAttempts: 1 }), getDb());
     expect(await processDueJobs(clock(t0), { handlers: {} })).toMatchObject({ failed: 1 });
-    expect((await jobRow('unknown')).lastError).toMatch(/No handler/);
+    expect((await jobRow('unknown')).lastError).toBe('UnknownJobTypeError (unknown_job_type)');
+  });
+
+  it('stores and logs only the class and code of a failed query, never its text or parameters', async () => {
+    const NAME = 'Paciente Sigiloso Exemplo';
+    const TOKEN = 'eyJpIjoidGVzdGUifQ.dG9rZW4tZGUtdGVzdGUtc2lnaWxvc28';
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      await enqueueJob(job('leaky', t0, { maxAttempts: 1 }), getDb());
+      // Fails with "invalid input syntax for type integer: <name>", and the query carries both.
+      const leak: JobHandler = async (_job, { tx }) => {
+        await tx.execute(sql`select ${NAME}::int as n, ${TOKEN}::text as t`);
+      };
+      const handlers = { 'test.echo': leak };
+      expect(await processDueJobs(clock(t0), { handlers })).toMatchObject({ failed: 1 });
+    } finally {
+      spy.mockRestore();
+    }
+    const { lastError } = await jobRow('leaky');
+    expect(lastError).toMatch(/\(22P02\)$/);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const text of [lastError ?? '', ...lines]) {
+      expect(text).not.toContain(NAME);
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toMatch(/select|params/i);
+    }
   });
 
   it('stops at the job limit and at the time budget, saying there is more', async () => {
