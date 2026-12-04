@@ -1,8 +1,13 @@
-import { count, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { count, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { publicPost } from '@/modules/booking/http';
 import { freeSlotsByDay } from '@/modules/booking/service';
 import { consents, patients } from '@/modules/patients/schema';
+import { createPatient } from '@/modules/patients/service';
+import { getProfessionalId } from '@/modules/scheduling/availability';
+import { waitlistEntries, waitlistOffers } from '@/modules/waitlist/schema';
+import { addToWaitlist, offerLinkPath } from '@/modules/waitlist/service';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
 import { getConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
@@ -12,6 +17,7 @@ import { rateLimits } from '@/shared/rate-limit/schema';
 import { addDays, toLocalDate } from '@/shared/time/zoned';
 import { POST as linkPost } from './appointment-links/route';
 import { POST as bookingPost } from './bookings/route';
+import { POST as offerPost } from './waitlist-offers/route';
 
 /**
  * The public API routes called the way a browser (or an attacker) would: a plain Request in,
@@ -274,6 +280,156 @@ describe('POST /api/public/appointment-links', () => {
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: 'slot_unavailable' });
+  });
+});
+
+/** A pending waiting-list offer of the first free time, and the token of its link. */
+async function makeOffer(): Promise<{ id: string; token: string }> {
+  const config = getConfig();
+  const now = new Date();
+  const actor = { type: 'system' as const };
+  const patient = await createPatient(
+    {
+      name: 'Ofélia Exemplo',
+      phone: '+5500900000777',
+      email: null,
+      cpf: null,
+      preferredChannel: 'whatsapp',
+    },
+    { actor, config },
+  );
+  const day = toLocalDate(slots[0]!);
+  const entry = await addToWaitlist(
+    { patientId: patient.id, serviceTypeId: typeId, from: day, to: day },
+    { actor, now },
+  );
+  const [offer] = await getDb()
+    .insert(waitlistOffers)
+    .values({
+      entryId: entry.id,
+      professionalId: await getProfessionalId(getDb()),
+      startsAt: slots[0]!,
+      endsAt: new Date(slots[0]!.getTime() + 50 * 60_000),
+      expiresAt: new Date(now.getTime() + 2 * 60 * 60_000),
+      createdAt: now,
+    })
+    .returning();
+  await getDb()
+    .update(waitlistEntries)
+    .set({ status: 'offered' })
+    .where(eq(waitlistEntries.id, entry.id));
+  const token = offerLinkPath(offer!, config.sessionSecret).replace('/lista-de-espera/', '');
+  return { id: offer!.id, token };
+}
+
+async function offerStatus(id: string) {
+  const [row] = await getDb()
+    .select({ status: waitlistOffers.status })
+    .from(waitlistOffers)
+    .where(eq(waitlistOffers.id, id));
+  return row!.status;
+}
+
+const OFFER_PATH = '/api/public/waitlist-offers';
+
+describe('POST /api/public/waitlist-offers', () => {
+  it('answers an offer from this site, never cached', async () => {
+    const offer = await makeOffer();
+    const response = await offerPost(post(OFFER_PATH, { token: offer.token, answer: 'decline' }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({
+      ok: true,
+      url: `/lista-de-espera/${offer.token}?recusada=1`,
+    });
+    expect(await offerStatus(offer.id)).toBe('declined');
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['another origin', { origin: 'https://evil.example.org', 'sec-fetch-site': 'cross-site' }],
+    ['no origin', { origin: '' }],
+    ['the browser saying it came from another site', { 'sec-fetch-site': 'cross-site' }],
+  ])('refuses %s before touching the database', async (_label, headers) => {
+    const offer = await makeOffer();
+    const before = await counts();
+    const request = post(OFFER_PATH, { token: offer.token, answer: 'accept' }, headers);
+    if (headers.origin === '') request.headers.delete('origin');
+    const response = await offerPost(request);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: 'forbidden_origin' });
+    expect(await counts()).toEqual(before);
+    expect(await offerStatus(offer.id)).toBe('pending');
+  });
+
+  it.each([
+    ['no answer', { token: 'a.b' }],
+    ['an unknown answer', { token: 'a.b', answer: 'maybe' }],
+    ['a token that is not text', { token: 42, answer: 'accept' }],
+    ['a token too long', { token: `${'a'.repeat(300)}.b`, answer: 'accept' }],
+  ])('refuses %s (Zod) with the same short answer', async (_label, body) => {
+    const response = await offerPost(post(OFFER_PATH, body));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: 'invalid_input',
+      message: expect.any(String),
+    });
+  });
+
+  it('refuses a body that is not small JSON', async () => {
+    const form = await offerPost(
+      post(OFFER_PATH, null, { 'content-type': 'application/x-www-form-urlencoded' }, 'a=b'),
+    );
+    expect(form.status).toBe(415);
+    const big = await offerPost(post(OFFER_PATH, { token: 'x'.repeat(5000), answer: 'accept' }));
+    expect(big.status).toBe(413);
+  });
+
+  it('answers every invalid link exactly alike, and changes nothing', async () => {
+    const offer = await makeOffer();
+    const appointmentToken = await book();
+    const config = getConfig();
+    const unknownOffer = offerLinkPath(
+      { id: randomUUID(), expiresAt: new Date(Date.now() + 60 * 60_000) },
+      config.sessionSecret,
+    ).replace('/lista-de-espera/', '');
+    const invalid = {
+      forged: `${offer.token.slice(0, -2)}xx`,
+      'made for another use (appointment link)': appointmentToken,
+      'signed, but for no offer': unknownOffer,
+      garbage: 'not-a-token',
+    };
+    const answers = [];
+    for (const token of Object.values(invalid)) {
+      const response = await offerPost(post(OFFER_PATH, { token, answer: 'accept' }));
+      answers.push({ status: response.status, body: await response.json() });
+    }
+    expect(answers[0]).toEqual({
+      status: 404,
+      body: { ok: false, error: 'link_invalid', message: expect.any(String) },
+    });
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
+    expect(await offerStatus(offer.id)).toBe('pending');
+    expect(await counts()).toMatchObject({ appointments: 1 });
+  });
+
+  it('limits answers per IP, with Retry-After, without affecting other IPs', async () => {
+    const { limit } = RATE_LIMITS.publicLinkAction;
+    let last: Response | undefined;
+    for (let i = 0; i <= limit; i++) {
+      last = await offerPost(post(OFFER_PATH, { token: 'not-a-token', answer: 'accept' }));
+    }
+    expect(last!.status).toBe(429);
+    expect(Number(last!.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await last!.json()).toMatchObject({ error: 'rate_limited' });
+    const other = await offerPost(
+      post(
+        OFFER_PATH,
+        { token: 'not-a-token', answer: 'accept' },
+        { 'x-forwarded-for': '198.51.100.77' },
+      ),
+    );
+    expect(other.status).toBe(404);
   });
 });
 
