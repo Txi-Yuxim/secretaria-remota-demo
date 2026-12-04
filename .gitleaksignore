@@ -1,0 +1,7 @@
+# Achados do gitleaks que são falsos positivos. Cada entrada leva o seu motivo na linha de cima
+# (o gitleaks não aceita comentário na mesma linha da impressão digital).
+
+# Valor de teste inventado, sem valor real: marcador "token-de-teste-sigiloso" do teste que garante que last_error e os logs não vazam parâmetros de consulta.
+63281473c910018cb77619607ea89e7e5db1d9ec:src/shared/jobs/queue.int.test.ts:generic-api-key:136
+# Valor de teste inventado, sem valor real: o mesmo marcador, no teste que garante que uma falha numa rota pública não vaza parâmetros no log.
+63281473c910018cb77619607ea89e7e5db1d9ec:src/app/api/public/public-routes.int.test.ts:generic-api-key:283
