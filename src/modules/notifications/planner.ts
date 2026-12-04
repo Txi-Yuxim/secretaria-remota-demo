@@ -1,4 +1,5 @@
 import { appointmentSubject, type AppointmentChange } from '@/modules/scheduling/changes';
+import type { Appointment } from '@/modules/scheduling/schema';
 import {
   getSchedulingSettings,
   type SchedulingSettings,
@@ -33,28 +34,37 @@ export function reminderTimes(
   };
 }
 
+/** What the message keys need from the appointment: its id, time and how often it moved. */
+type PlannedAppointment = Pick<Appointment, 'id' | 'startsAt' | 'rescheduleCount'>;
+
 /**
- * The job's key: one message per appointment, kind and start time. Moving the appointment gives
- * new keys (new reminders); repeating the same change gives the same keys (nothing new).
+ * The job's key: one message per appointment, kind, start time and version (how many times it
+ * was rescheduled). Every move is a new version, so each one gets its own notice and reminders,
+ * even when the appointment comes back to a time it had before (A→B→A→B). Repeating the same
+ * write of the same version gives the same keys (nothing new).
  */
-export function messageJobKey(appointmentId: string, kind: AppointmentMessageKind, startsAt: Date) {
-  return `${appointmentSubject(appointmentId)}:${kind}:${startsAt.toISOString()}`;
+export function messageJobKey(appointment: PlannedAppointment, kind: AppointmentMessageKind) {
+  const { id, startsAt, rescheduleCount } = appointment;
+  return `${appointmentSubject(id)}:${kind}:${startsAt.toISOString()}:v${rescheduleCount}`;
 }
 
 async function enqueueMessage(
-  appointmentId: string,
+  appointment: PlannedAppointment,
   kind: AppointmentMessageKind,
-  startsAt: Date,
   runAt: Date,
   tx: DbOrTx,
 ): Promise<void> {
   await enqueueJob(
     {
       type: APPOINTMENT_MESSAGE_JOB,
-      payload: { appointmentId, kind, startsAt: startsAt.toISOString() },
+      payload: {
+        appointmentId: appointment.id,
+        kind,
+        startsAt: appointment.startsAt.toISOString(),
+      },
       runAt,
-      idempotencyKey: messageJobKey(appointmentId, kind, startsAt),
-      subject: appointmentSubject(appointmentId),
+      idempotencyKey: messageJobKey(appointment, kind),
+      subject: appointmentSubject(appointment.id),
     },
     tx,
   );
@@ -62,14 +72,14 @@ async function enqueueMessage(
 
 /** Reminders still in the future; one whose time already passed is not sent late. */
 async function planReminders(
-  appointment: { id: string; startsAt: Date },
+  appointment: PlannedAppointment,
   now: Date,
   tx: DbOrTx,
 ): Promise<void> {
   const times = reminderTimes(appointment.startsAt, await getSchedulingSettings(tx));
   for (const [kind, runAt] of Object.entries(times) as [AppointmentMessageKind, Date][]) {
     if (runAt > now && runAt < appointment.startsAt) {
-      await enqueueMessage(appointment.id, kind, appointment.startsAt, runAt, tx);
+      await enqueueMessage(appointment, kind, runAt, tx);
     }
   }
 }
@@ -86,19 +96,19 @@ export async function planAppointmentMessages(
     case 'created':
       await planReminders(appointment, now, tx);
       if (ANNOUNCED_SOURCES.has(appointment.source)) {
-        await enqueueMessage(appointment.id, 'booking_confirmation', appointment.startsAt, now, tx);
+        await enqueueMessage(appointment, 'booking_confirmation', now, tx);
       }
       return;
     case 'rescheduled':
       // Everything planned for the old time goes; the new time gets its own messages.
       await cancelPendingJobs(subject, tx);
       await planReminders(appointment, now, tx);
-      await enqueueMessage(appointment.id, 'reschedule_notice', appointment.startsAt, now, tx);
+      await enqueueMessage(appointment, 'reschedule_notice', now, tx);
       return;
     case 'cancelled':
       // Nothing left to remind or announce, except the cancellation itself.
       await cancelPendingJobs(subject, tx);
-      await enqueueMessage(appointment.id, 'cancellation_notice', appointment.startsAt, now, tx);
+      await enqueueMessage(appointment, 'cancellation_notice', now, tx);
       return;
     case 'closed':
       await cancelPendingJobs(subject, tx);

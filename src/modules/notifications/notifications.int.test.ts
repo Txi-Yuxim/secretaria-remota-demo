@@ -164,6 +164,34 @@ describe('outbox: jobs are written in the same transaction as the appointment', 
     expect(freed!.payload.startsAt).toBe(thursday14.toISOString());
   });
 
+  it('moving back and forth (A→B→A→B) announces every move and frees A both times', async () => {
+    const a = thursday14;
+    const b = new Date('2026-12-11T12:00:00Z'); // Friday 09:00 local
+    const appointment = await book(a);
+    await runDueJobs(now, { systemNow: now });
+    for (const to of [b, a, b]) {
+      await rescheduleAppointment(appointment.id, to, ctx);
+      await runDueJobs(now, { systemNow: now });
+    }
+    const notices = (await outbox()).filter((m) => m.templateKey === 'reschedule_notice');
+    expect(notices.map((m) => m.body.match(/remarcada para (.+?)\./)?.[1])).toEqual([
+      'sexta, 11/12/2026, às 09:00',
+      'quinta, 10/12/2026, às 14:00',
+      'sexta, 11/12/2026, às 09:00',
+    ]);
+    // The last time (B) has its own reminders, pending.
+    const pending = (await messageJobs(appointment.id)).filter((j) => j.status === 'pending');
+    expect(pending.map((j) => j.kind)).toEqual(['reminder_day_before', 'reminder_hours_before']);
+    // A was freed twice (A→B and again A→B): the waiting list hears about it both times.
+    const freedA = (
+      await getDb()
+        .select({ payload: scheduledJobs.payload })
+        .from(scheduledJobs)
+        .where(eq(scheduledJobs.type, 'waitlist.slot_freed'))
+    ).filter((j) => j.payload.startsAt === a.toISOString());
+    expect(freedA).toHaveLength(2);
+  });
+
   it('cancelling cancels the reminders, announces it and tells the waiting list', async () => {
     const appointment = await book();
     await cancelAppointment(appointment.id, ctx);

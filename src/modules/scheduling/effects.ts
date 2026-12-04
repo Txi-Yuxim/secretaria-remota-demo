@@ -15,10 +15,13 @@ export async function recordAppointmentEffects(
 ): Promise<void> {
   await planAppointmentMessages(change, now, tx);
   const { appointment } = change;
+  // The cause names the freeing event: a cancellation happens once; each move is a new
+  // version, so a time freed again later (A→B→A→B) is offered again.
   if (change.kind === 'cancelled') {
-    await enqueueSlotFreed(appointment, appointment.id, now, tx);
+    await enqueueSlotFreed(appointment, `${appointment.id}:cancelled`, now, tx);
   }
   if (change.kind === 'rescheduled') {
-    await enqueueSlotFreed(change.previous, appointment.id, now, tx);
+    const cause = `${appointment.id}:moved:v${appointment.rescheduleCount}`;
+    await enqueueSlotFreed(change.previous, cause, now, tx);
   }
 }
