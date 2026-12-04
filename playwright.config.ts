@@ -15,6 +15,9 @@ export default defineConfig({
   fullyParallel: false,
   retries: isCI ? 1 : 0,
   reporter: isCI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  // The local dev server compiles each route on its first visit, which can take longer than
+  // the default 5 s right after a form redirects to a new page. CI runs the production build.
+  expect: { timeout: isCI ? 5_000 : 20_000 },
   use: {
     baseURL: `http://localhost:${PORT}`,
     headless: true,
