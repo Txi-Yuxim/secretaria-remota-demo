@@ -275,18 +275,18 @@ export async function findFreeSlots(
     start: new Date(range.start.getTime() - 24 * 3600_000),
     end: new Date(range.end.getTime() + 24 * 3600_000),
   };
-  const [settings, rules, exceptions, booked, external] = await Promise.all([
-    request.settings ?? getSchedulingSettings(db),
-    listRules(professionalId, db),
-    listExceptions(professionalId, wide, db),
-    activeAppointmentIntervals(
-      professionalId,
-      wide,
-      { excludeAppointmentId: request.excludeAppointmentId },
-      db,
-    ),
-    createCalendarProvider(config).getBusyIntervals(wide),
-  ]);
+  // One query at a time: `db` may be a transaction, and a transaction is a single connection
+  // (node-postgres refuses overlapping queries on one client from pg@9 on).
+  const settings = request.settings ?? (await getSchedulingSettings(db));
+  const rules = await listRules(professionalId, db);
+  const exceptions = await listExceptions(professionalId, wide, db);
+  const booked = await activeAppointmentIntervals(
+    professionalId,
+    wide,
+    { excludeAppointmentId: request.excludeAppointmentId },
+    db,
+  );
+  const external = await createCalendarProvider(config).getBusyIntervals(wide);
   return computeFreeSlots({
     from: request.from,
     to: request.to,
