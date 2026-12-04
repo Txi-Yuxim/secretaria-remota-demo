@@ -51,7 +51,9 @@ test('book, reschedule and cancel an appointment for a new patient', async ({ pa
   await expect(main(page).getByRole('link', { name: /10:00.*Helena Exemplo/ })).toBeVisible();
   await page.goto(`/painel/agenda?data=${day}&visao=semana`);
   await expect(main(page).getByRole('link', { name: /Helena Exemplo/ })).toBeVisible();
-  await main(page).getByRole('link', { name: /Helena Exemplo/ }).click();
+  await main(page)
+    .getByRole('link', { name: /Helena Exemplo/ })
+    .click();
 
   // Cancel.
   await main(page).getByText('Cancelar consulta').click();
@@ -123,7 +125,9 @@ test('my agenda: service types, weekly hours and blocks', async ({ page }) => {
   // A blocked day offers no free time.
   await page.goto(`/painel/agenda?data=${day}`);
   await expect(main(page).getByText(/Bloqueado \(Congresso\)/)).toBeVisible();
-  await expect(main(page).getByText('Nenhum horário livre para este tipo neste dia.')).toBeVisible();
+  await expect(
+    main(page).getByText('Nenhum horário livre para este tipo neste dia.'),
+  ).toBeVisible();
 });
 
 test('CSV import: preview with line errors explaining the demo rules, then import', async ({
