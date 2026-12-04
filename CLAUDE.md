@@ -269,7 +269,7 @@ Manter `docs/MIGRATION.md` atualizado desde o D5, com este roteiro:
 2. Subir com `docker-compose.prod.yml` no servidor, com HTTPS (Caddy) e banco PostgreSQL novo; rodar as migrações. **Não copiar dados da demonstração.** O IP do cliente (limites de login) vem de `X-Forwarded-For`: só o proxy (Caddy) pode falar com o app, a porta do app não fica exposta, e o proxy é o único confiável para esse cabeçalho (registrar em `docs/MIGRATION.md`).
 3. Definir as variáveis de produção: `DEMO_MODE=false`, `JOBS_DRIVER=worker`, provedores reais, chaves novas e fortes.
 4. Ligar o 2FA, criar os usuários reais (médica e secretária) e apagar os usuários fictícios.
-5. Cadastrar tipos de consulta, horários, textos aprovados (FAQ, urgência, política de privacidade, consentimento) e importar a agenda real por CSV.
+5. Cadastrar tipos de consulta, horários, textos aprovados (FAQ, urgência, política de privacidade, consentimento) e importar a agenda real por CSV. Fora da demonstração, o agendamento online fica fechado até existir um texto de consentimento aprovado pela médica.
 6. Configurar backup diário fora do servidor e testar a restauração.
 7. Fazer o roteiro de testes com o número de teste da Meta antes de trocar para o número de produção.
 8. Assinar o acordo de manutenção e LGPD com a médica antes de entrar o primeiro paciente real.
