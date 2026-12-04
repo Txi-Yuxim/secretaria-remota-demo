@@ -1,6 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getConfig } from '@/shared/config/env';
+import { clientIpFrom } from '@/shared/http/request';
 import type { UserRole } from './schema';
 import { getSessionUser, type SessionUser } from './service';
 
@@ -8,8 +9,7 @@ export const SESSION_COOKIE = 'sr_session';
 
 /** First hop of X-Forwarded-For, as set by Vercel or Caddy. */
 export async function getClientIp(): Promise<string> {
-  const h = await headers();
-  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
+  return clientIpFrom(await headers());
 }
 
 export async function setSessionCookie(token: string, expiresAt: Date): Promise<void> {
