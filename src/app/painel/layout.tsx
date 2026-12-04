@@ -1,6 +1,7 @@
 import { ROLE_LABELS } from '@/modules/auth/demo-users';
 import { requireUser } from '@/modules/auth/next';
 import { logoutAction } from './actions';
+import { PanelNav } from './_ui/nav';
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
@@ -15,6 +16,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sair</button>
         </form>
       </header>
+      <PanelNav />
       {children}
     </div>
   );

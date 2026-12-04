@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import type { AuditActor } from '@/modules/audit/audit';
+import type { UserRole } from '@/modules/auth/schema';
+import type { SessionUser } from '@/modules/auth/service';
+import type { AppointmentContext } from '@/modules/scheduling/appointments';
+import { getConfig } from '@/shared/config/env';
+import { systemClock } from '@/shared/clock';
+
+/** The doctor and the secretary both run the agenda (CLAUDE.md, section 2). */
+export const PANEL_ROLES: readonly UserRole[] = ['owner', 'staff'];
+
+export function actorOf(user: SessionUser): AuditActor {
+  return { type: 'user', userId: user.id };
+}
+
+export function appointmentContext(user: SessionUser): AppointmentContext {
+  return { actor: actorOf(user), now: systemClock.now(), config: getConfig() };
+}
+
+export function patientContext(user: SessionUser) {
+  return { actor: actorOf(user), config: getConfig() };
+}
+
+/** Result of a panel form action, shown under the form. */
+export interface FormState {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+}
+
+/** A UUID from a form or URL, or null; keeps malformed ids away from Postgres. */
+export function uuidOrNull(value: unknown): string | null {
+  const parsed = z.uuid().safeParse(typeof value === 'string' ? value.trim() : value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** First value of a search param. */
+export function param(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value) ?? '';
+}
+
+/** Plain object of a form's text fields (files dropped). */
+export function formFields(formData: FormData): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const [key, value] of formData) if (typeof value === 'string') fields[key] = value;
+  return fields;
+}
