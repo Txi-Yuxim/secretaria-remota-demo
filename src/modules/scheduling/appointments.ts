@@ -1,0 +1,465 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, gt, lt } from 'drizzle-orm';
+import { recordAudit, type AuditActor } from '@/modules/audit/audit';
+import { createMeetingLinkProvider } from '@/modules/calendar-sync';
+import { patients } from '@/modules/patients/schema';
+import { createPatient } from '@/modules/patients/service';
+import type { PatientInput } from '@/modules/patients/validation';
+import type { AppConfig } from '@/shared/config/env';
+import { getDb } from '@/shared/db/client';
+import {
+  PG_EXCLUSION_VIOLATION,
+  PG_FOREIGN_KEY_VIOLATION,
+  pgConstraint,
+  pgErrorCode,
+} from '@/shared/db/errors';
+import type { DbOrTx } from '@/shared/db/types';
+import {
+  eventBus,
+  type DomainEventMap,
+  type DomainEventType,
+  type EventBus,
+} from '@/shared/events/bus';
+import { logger } from '@/shared/logger';
+import { getProfessionalId } from './availability';
+import {
+  appointments,
+  serviceTypes,
+  type Appointment,
+  type AppointmentSource,
+  type AppointmentStatus,
+  type Modality,
+} from './schema';
+import type { Interval } from './slots';
+
+export type AppointmentErrorCode =
+  | 'slot_taken'
+  | 'past_start'
+  | 'not_found'
+  | 'patient_not_found'
+  | 'inactive_type'
+  | 'invalid_state'
+  | 'not_started';
+
+export const APPOINTMENT_ERROR_MESSAGES: Record<AppointmentErrorCode, string> = {
+  slot_taken: 'Esse horário já está ocupado por outra consulta.',
+  past_start: 'Escolha um horário que ainda não passou.',
+  not_found: 'Consulta não encontrada.',
+  patient_not_found: 'Paciente não encontrado.',
+  inactive_type: 'Tipo de consulta inexistente ou desativado.',
+  invalid_state: 'Essa consulta já foi cancelada ou encerrada.',
+  not_started: 'Só dá para marcar realizada ou falta depois do horário de início.',
+};
+
+export class AppointmentError extends Error {
+  constructor(readonly code: AppointmentErrorCode) {
+    super(`Appointment error: ${code}`);
+    this.name = 'AppointmentError';
+  }
+}
+
+export interface AppointmentContext {
+  actor: AuditActor;
+  now: Date;
+  config: Pick<
+    AppConfig,
+    | 'meetingLinkProvider'
+    | 'staticMeetingUrl'
+    | 'demoMode'
+    | 'encryptionKey'
+    | 'encryptionPreviousKeys'
+  >;
+  events?: EventBus;
+}
+
+const OPEN_STATUSES: readonly AppointmentStatus[] = ['scheduled', 'confirmed'];
+
+/** The database refuses overlapping appointments; this turns that refusal into a clear error. */
+function translateDbError(error: unknown): never {
+  const code = pgErrorCode(error);
+  if (code === PG_EXCLUSION_VIOLATION) throw new AppointmentError('slot_taken');
+  if (code === PG_FOREIGN_KEY_VIOLATION && pgConstraint(error)?.includes('patient')) {
+    throw new AppointmentError('patient_not_found');
+  }
+  throw error;
+}
+
+/**
+ * Events go out after the commit. The bus lives in memory, so nothing that must not be lost
+ * may depend on it (CLAUDE.md, section 5): a failing handler is logged, never rolled back.
+ */
+async function publish<T extends DomainEventType>(
+  ctx: AppointmentContext,
+  type: T,
+  payload: DomainEventMap[T],
+): Promise<void> {
+  try {
+    await (ctx.events ?? eventBus).publish(type, payload);
+  } catch (error) {
+    logger.error('domain event handler failed', { event: type, error });
+  }
+}
+
+async function meetingUrlFor(
+  modality: Modality,
+  appointmentId: string,
+  ctx: AppointmentContext,
+): Promise<string | null> {
+  if (modality !== 'online') return null;
+  return createMeetingLinkProvider(ctx.config).createLink(appointmentId);
+}
+
+async function lockOpenAppointment(id: string, tx: DbOrTx): Promise<Appointment> {
+  const [row] = await tx.select().from(appointments).where(eq(appointments.id, id)).for('update');
+  if (!row) throw new AppointmentError('not_found');
+  if (!OPEN_STATUSES.includes(row.status)) throw new AppointmentError('invalid_state');
+  return row;
+}
+
+export interface CreateAppointmentInput {
+  /** An existing patient, or a new one created in the same transaction as the booking. */
+  patient: { id: string } | { create: PatientInput };
+  serviceTypeId: string;
+  startsAt: Date;
+  /** Defaults to the service type's duration (the CSV import may give its own). */
+  durationMinutes?: number;
+  /** Defaults to the service type's modality. */
+  modality?: Modality;
+  source: AppointmentSource;
+}
+
+/**
+ * Books an appointment in one transaction with its audit entry. Overlaps are refused by the
+ * database (`appointments_no_overlap`), so two simultaneous bookings can never both succeed.
+ */
+export async function createAppointment(
+  input: CreateAppointmentInput,
+  ctx: AppointmentContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
+  if (input.startsAt <= ctx.now) throw new AppointmentError('past_start');
+  const created = await db
+    .transaction(async (tx) => {
+      const [type] = await tx
+        .select()
+        .from(serviceTypes)
+        .where(and(eq(serviceTypes.id, input.serviceTypeId), eq(serviceTypes.active, true)));
+      if (!type) throw new AppointmentError('inactive_type');
+
+      const patientId =
+        'id' in input.patient
+          ? input.patient.id
+          : (
+              await createPatient(
+                input.patient.create,
+                { actor: ctx.actor, config: ctx.config, via: input.source },
+                tx,
+              )
+            ).id;
+      const id = randomUUID();
+      const modality = input.modality ?? type.modality;
+      const duration = input.durationMinutes ?? type.durationMinutes;
+      const [row] = await tx
+        .insert(appointments)
+        .values({
+          id,
+          professionalId: await getProfessionalId(tx),
+          patientId,
+          serviceTypeId: type.id,
+          startsAt: input.startsAt,
+          endsAt: new Date(input.startsAt.getTime() + duration * 60_000),
+          modality,
+          meetingUrl: await meetingUrlFor(modality, id, ctx),
+          source: input.source,
+        })
+        .returning();
+      await recordAudit(
+        {
+          actor: ctx.actor,
+          action: 'appointment.created',
+          entityType: 'appointment',
+          entityId: id,
+          metadata: { source: input.source, patientId },
+        },
+        tx,
+      );
+      return row!;
+    })
+    .catch(translateDbError);
+  await publish(ctx, 'appointment.created', { appointmentId: created.id });
+  return created;
+}
+
+/** Moves an open appointment, keeping its duration. It needs a new confirmation. */
+export async function rescheduleAppointment(
+  id: string,
+  startsAt: Date,
+  ctx: AppointmentContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
+  if (startsAt <= ctx.now) throw new AppointmentError('past_start');
+  const { row, previous } = await db
+    .transaction(async (tx) => {
+      const current = await lockOpenAppointment(id, tx);
+      const duration = current.endsAt.getTime() - current.startsAt.getTime();
+      const [row] = await tx
+        .update(appointments)
+        .set({
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + duration),
+          status: 'scheduled',
+          rescheduleCount: current.rescheduleCount + 1,
+          updatedAt: ctx.now,
+        })
+        .where(eq(appointments.id, id))
+        .returning();
+      await recordAudit(
+        {
+          actor: ctx.actor,
+          action: 'appointment.rescheduled',
+          entityType: 'appointment',
+          entityId: id,
+          metadata: { previousStartsAt: current.startsAt.toISOString() },
+        },
+        tx,
+      );
+      return { row: row!, previous: current.startsAt };
+    })
+    .catch(translateDbError);
+  await publish(ctx, 'appointment.rescheduled', {
+    appointmentId: id,
+    previousStartsAt: previous.toISOString(),
+  });
+  return row;
+}
+
+/** Changes the type (and so the length) or the modality of an open appointment. */
+export async function updateAppointment(
+  id: string,
+  input: { serviceTypeId: string; modality: Modality },
+  ctx: AppointmentContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
+  return db
+    .transaction(async (tx) => {
+      const current = await lockOpenAppointment(id, tx);
+      const changes: Partial<typeof appointments.$inferInsert> = {};
+      if (input.serviceTypeId !== current.serviceTypeId) {
+        const [type] = await tx
+          .select()
+          .from(serviceTypes)
+          .where(and(eq(serviceTypes.id, input.serviceTypeId), eq(serviceTypes.active, true)));
+        if (!type) throw new AppointmentError('inactive_type');
+        changes.serviceTypeId = type.id;
+        changes.endsAt = new Date(current.startsAt.getTime() + type.durationMinutes * 60_000);
+      }
+      if (input.modality !== current.modality) {
+        changes.modality = input.modality;
+        changes.meetingUrl = await meetingUrlFor(input.modality, id, ctx);
+      }
+      const fields = Object.keys(changes).filter((f) => f !== 'endsAt' && f !== 'meetingUrl');
+      if (fields.length === 0) return current;
+
+      const [row] = await tx
+        .update(appointments)
+        .set({ ...changes, updatedAt: ctx.now })
+        .where(eq(appointments.id, id))
+        .returning();
+      await recordAudit(
+        {
+          actor: ctx.actor,
+          action: 'appointment.updated',
+          entityType: 'appointment',
+          entityId: id,
+          metadata: { fields: fields.sort().join(',') },
+        },
+        tx,
+      );
+      return row!;
+    })
+    .catch(translateDbError);
+}
+
+/** Frees the time slot. Later (D3) the waiting list reacts to `appointment.cancelled`. */
+export async function cancelAppointment(
+  id: string,
+  ctx: AppointmentContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
+  const row = await db.transaction(async (tx) => {
+    await lockOpenAppointment(id, tx);
+    const [row] = await tx
+      .update(appointments)
+      .set({ status: 'cancelled', cancelledAt: ctx.now, updatedAt: ctx.now })
+      .where(eq(appointments.id, id))
+      .returning();
+    await recordAudit(
+      {
+        actor: ctx.actor,
+        action: 'appointment.cancelled',
+        entityType: 'appointment',
+        entityId: id,
+      },
+      tx,
+    );
+    return row!;
+  });
+  await publish(ctx, 'appointment.cancelled', { appointmentId: id });
+  return row;
+}
+
+export type ManualStatus = 'confirmed' | 'completed' | 'no_show';
+
+const STATUS_EVENTS = {
+  confirmed: 'appointment.confirmed',
+  completed: 'appointment.completed',
+  no_show: 'appointment.no_show',
+} as const satisfies Record<ManualStatus, DomainEventType>;
+
+/**
+ * Status set by the team: confirmed (e.g. by phone), completed, or no-show.
+ * Completed and no-show only once the appointment has started.
+ */
+export async function setAppointmentStatus(
+  id: string,
+  status: ManualStatus,
+  ctx: AppointmentContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
+  const row = await db.transaction(async (tx) => {
+    const current = await lockOpenAppointment(id, tx);
+    if (status === 'confirmed' && current.status === 'confirmed') return current;
+    if (status !== 'confirmed' && current.startsAt > ctx.now) {
+      throw new AppointmentError('not_started');
+    }
+    const [row] = await tx
+      .update(appointments)
+      .set({ status, updatedAt: ctx.now })
+      .where(eq(appointments.id, id))
+      .returning();
+    await recordAudit(
+      {
+        actor: ctx.actor,
+        action: `appointment.${status}`,
+        entityType: 'appointment',
+        entityId: id,
+      },
+      tx,
+    );
+    return row!;
+  });
+  await publish(ctx, STATUS_EVENTS[status], { appointmentId: id });
+  return row;
+}
+
+// --- Reading ---------------------------------------------------------------------------
+
+export interface AppointmentListItem {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  status: AppointmentStatus;
+  modality: Modality;
+  meetingUrl: string | null;
+  source: AppointmentSource;
+  rescheduleCount: number;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  serviceTypeId: string;
+  serviceTypeName: string;
+}
+
+const listColumns = {
+  id: appointments.id,
+  startsAt: appointments.startsAt,
+  endsAt: appointments.endsAt,
+  status: appointments.status,
+  modality: appointments.modality,
+  meetingUrl: appointments.meetingUrl,
+  source: appointments.source,
+  rescheduleCount: appointments.rescheduleCount,
+  patientId: appointments.patientId,
+  patientName: patients.name,
+  patientPhone: patients.phone,
+  serviceTypeId: appointments.serviceTypeId,
+  serviceTypeName: serviceTypes.name,
+};
+
+/** Appointments that touch the range, with patient names: audited as a read of patient data. */
+export async function listAppointments(
+  range: Interval,
+  ctx: { actor: AuditActor },
+  db: DbOrTx = getDb(),
+): Promise<AppointmentListItem[]> {
+  const rows = await db
+    .select(listColumns)
+    .from(appointments)
+    .innerJoin(patients, eq(patients.id, appointments.patientId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, appointments.serviceTypeId))
+    .where(and(lt(appointments.startsAt, range.end), gt(appointments.endsAt, range.start)))
+    .orderBy(asc(appointments.startsAt));
+  await recordAudit(
+    {
+      actor: ctx.actor,
+      action: 'appointment.list',
+      entityType: 'appointment',
+      metadata: {
+        from: range.start.toISOString(),
+        to: range.end.toISOString(),
+        results: rows.length,
+      },
+    },
+    db,
+  );
+  return rows;
+}
+
+export async function getAppointment(
+  id: string,
+  ctx: { actor: AuditActor },
+  db: DbOrTx = getDb(),
+): Promise<AppointmentListItem | null> {
+  const [row] = await db
+    .select(listColumns)
+    .from(appointments)
+    .innerJoin(patients, eq(patients.id, appointments.patientId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, appointments.serviceTypeId))
+    .where(eq(appointments.id, id));
+  if (!row) return null;
+  await recordAudit(
+    {
+      actor: ctx.actor,
+      action: 'appointment.read',
+      entityType: 'appointment',
+      entityId: id,
+      metadata: { patientId: row.patientId },
+    },
+    db,
+  );
+  return row;
+}
+
+/** A patient's appointments from `from` on, for the patient screen (already audited there). */
+export async function listPatientAppointments(
+  patientId: string,
+  from: Date,
+  db: DbOrTx = getDb(),
+): Promise<AppointmentListItem[]> {
+  return db
+    .select(listColumns)
+    .from(appointments)
+    .innerJoin(patients, eq(patients.id, appointments.patientId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, appointments.serviceTypeId))
+    .where(and(eq(appointments.patientId, patientId), gt(appointments.endsAt, from)))
+    .orderBy(asc(appointments.startsAt))
+    .limit(50);
+}
+
+export const STATUS_LABELS: Record<AppointmentStatus, string> = {
+  scheduled: 'Agendada',
+  confirmed: 'Confirmada',
+  cancelled: 'Cancelada',
+  completed: 'Realizada',
+  no_show: 'Falta',
+};

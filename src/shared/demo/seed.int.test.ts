@@ -1,6 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { DEMO_USERS } from '@/modules/auth/demo-users';
 import { users } from '@/modules/auth/schema';
+import { availabilityRules, serviceTypes } from '@/modules/scheduling/schema';
 import { loginWithPassword } from '@/modules/auth/service';
 import { getConfig } from '../config/env';
 import { getDb } from '../db/client';
@@ -28,5 +30,18 @@ describe('demo seed', () => {
       );
       expect(result.ok).toBe(true);
     }
+  });
+
+  it('creates the example agenda once, owned by the fictitious doctor', async () => {
+    await seedDemo(getDb(), { demoMode: true });
+    await seedDemo(getDb(), { demoMode: true });
+    expect((await getDb().select().from(serviceTypes)).map((t) => t.name).sort()).toEqual([
+      'Consulta',
+      'Consulta online',
+    ]);
+    const rules = await getDb().select().from(availabilityRules);
+    const [doctor] = await getDb().select().from(users).where(eq(users.role, 'owner'));
+    expect(rules).toHaveLength(10);
+    expect(rules.every((r) => r.professionalId === doctor!.id)).toBe(true);
   });
 });
