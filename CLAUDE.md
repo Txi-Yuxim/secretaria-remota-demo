@@ -200,6 +200,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
   - `npm run e2e` – Playwright.
 - Ambiente local: PostgreSQL instalado no Windows, sem Docker. Bancos `secretaria_dev` (em `.env.local`) e `secretaria_test` (em `.env.test`). Testes de integração e e2e recusam qualquer banco cujo nome não termine em `_test`, e recriam o banco de teste do zero a cada execução. Docker (`Dockerfile`, `docker-compose.prod.yml`) é validado só na CI.
 - Testes leves: Vitest com um worker; Playwright só com Chromium, headless, um worker.
+- Antes dos specs, o Playwright aquece o servidor visitando cada rota uma vez (`tests/e2e/warmup.setup.ts`). Se um teste falhar de novo sem mudança de código, investigar a causa (trace em `test-results/`) e nunca repetir até passar.
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 

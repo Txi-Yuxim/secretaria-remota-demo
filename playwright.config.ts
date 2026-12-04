@@ -23,7 +23,11 @@ export default defineConfig({
     headless: true,
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium-mobile', use: { ...devices['Pixel 7'] } }],
+  projects: [
+    // Compiles every route first, so no spec pays for the dev server's first compile.
+    { name: 'warmup', testMatch: /warmup\.setup\.ts$/ },
+    { name: 'chromium-mobile', use: { ...devices['Pixel 7'] }, dependencies: ['warmup'] },
+  ],
   webServer: {
     // CI runs `npm run build` first; locally the dev server avoids a full build.
     command: isCI ? `npm run start -- -p ${PORT}` : `npm run dev -- -p ${PORT}`,
