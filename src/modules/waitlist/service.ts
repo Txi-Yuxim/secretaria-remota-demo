@@ -245,8 +245,6 @@ export type WaitlistConfig = MessagingConfig &
 const OFFER_LABEL = 'waitlist-offer:v1';
 /** An offer's link keeps working for a week after its deadline, to say that it expired. */
 const OFFER_LINK_GRACE_MS = 7 * 24 * 60 * 60_000;
-/** People checked per freed time, so one job stays short. */
-const CANDIDATES_PER_RUN = 10;
 
 export function offerLinkPath(offer: Pick<WaitlistOffer, 'id' | 'expiresAt'>, secret: string) {
   const expiry = new Date(offer.expiresAt.getTime() + OFFER_LINK_GRACE_MS);
@@ -300,91 +298,86 @@ export async function offerFreedSlot(
     );
   if (held) return;
 
-  const candidates = await tx
-    .select({
-      entry: waitlistEntries,
-      durationMinutes: serviceTypes.durationMinutes,
-    })
+  // Who could take this time: waiting, window holds it, never offered it before.
+  const eligible = and(
+    eq(waitlistEntries.status, 'waiting'),
+    eq(serviceTypes.active, true),
+    lte(waitlistEntries.windowStart, startsAt),
+    gt(waitlistEntries.windowEnd, startsAt),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(waitlistOffers)
+        .where(
+          and(
+            eq(waitlistOffers.entryId, waitlistEntries.id),
+            eq(waitlistOffers.startsAt, startsAt),
+          ),
+        ),
+    ),
+  );
+
+  // First the service types the agenda would offer at this time (few: one check per type), then
+  // the first person in the whole queue waiting for one of them. People ahead waiting for a type
+  // the time cannot hold never block the queue, however many they are.
+  const waitingTypes = await tx
+    .selectDistinct({ id: serviceTypes.id, durationMinutes: serviceTypes.durationMinutes })
     .from(waitlistEntries)
     .innerJoin(serviceTypes, eq(serviceTypes.id, waitlistEntries.serviceTypeId))
-    .where(
-      and(
-        eq(waitlistEntries.status, 'waiting'),
-        eq(serviceTypes.active, true),
-        lte(waitlistEntries.windowStart, startsAt),
-        gt(waitlistEntries.windowEnd, startsAt),
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(waitlistOffers)
-            .where(
-              and(
-                eq(waitlistOffers.entryId, waitlistEntries.id),
-                eq(waitlistOffers.startsAt, startsAt),
-              ),
-            ),
-        ),
-      ),
-    )
-    .orderBy(asc(waitlistEntries.createdAt))
-    .limit(CANDIDATES_PER_RUN)
-    .for('update', { of: waitlistEntries, skipLocked: true });
-
-  const offeredByType = new Map<string, boolean>();
-  for (const { entry, durationMinutes } of candidates) {
-    let offered = offeredByType.get(entry.serviceTypeId);
-    if (offered === undefined) {
-      offered = await isOfferedTime(
-        { id: entry.serviceTypeId, durationMinutes },
-        startsAt,
-        now,
-        config,
-        settings,
-        tx,
-      );
-      offeredByType.set(entry.serviceTypeId, offered);
-    }
-    if (!offered) continue;
-
-    const [offer] = await tx
-      .insert(waitlistOffers)
-      .values({
-        entryId: entry.id,
-        professionalId,
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + durationMinutes * 60_000),
-        expiresAt,
-        createdAt: now,
-      })
-      .returning();
-    await tx
-      .update(waitlistEntries)
-      .set({ status: 'offered', updatedAt: now })
-      .where(eq(waitlistEntries.id, entry.id));
-    await enqueueJob(
-      {
-        type: OFFER_EXPIRE_JOB,
-        payload: { offerId: offer!.id },
-        runAt: expiresAt,
-        idempotencyKey: `${offerSubject(offer!.id)}:expire`,
-        subject: offerSubject(offer!.id),
-      },
-      tx,
-    );
-    await recordAudit(
-      {
-        actor: { type: 'system' },
-        action: 'waitlist.offered',
-        entityType: 'waitlist_offer',
-        entityId: offer!.id,
-        metadata: { entryId: entry.id },
-        at: now,
-      },
-      tx,
-    );
-    await sendOffer(offer!, entry.patientId, ctx, tx);
-    return;
+    .where(eligible);
+  const offeredTypes: string[] = [];
+  for (const type of waitingTypes) {
+    if (await isOfferedTime(type, startsAt, now, config, settings, tx)) offeredTypes.push(type.id);
   }
+  if (offeredTypes.length === 0) return;
+
+  const [candidate] = await tx
+    .select({ entry: waitlistEntries, durationMinutes: serviceTypes.durationMinutes })
+    .from(waitlistEntries)
+    .innerJoin(serviceTypes, eq(serviceTypes.id, waitlistEntries.serviceTypeId))
+    .where(and(eligible, inArray(waitlistEntries.serviceTypeId, offeredTypes)))
+    .orderBy(asc(waitlistEntries.createdAt))
+    .limit(1)
+    .for('update', { of: waitlistEntries, skipLocked: true });
+  if (!candidate) return;
+  const { entry, durationMinutes } = candidate;
+  const [offer] = await tx
+    .insert(waitlistOffers)
+    .values({
+      entryId: entry.id,
+      professionalId,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + durationMinutes * 60_000),
+      expiresAt,
+      createdAt: now,
+    })
+    .returning();
+  await tx
+    .update(waitlistEntries)
+    .set({ status: 'offered', updatedAt: now })
+    .where(eq(waitlistEntries.id, entry.id));
+  await enqueueJob(
+    {
+      type: OFFER_EXPIRE_JOB,
+      payload: { offerId: offer!.id },
+      runAt: expiresAt,
+      idempotencyKey: `${offerSubject(offer!.id)}:expire`,
+      subject: offerSubject(offer!.id),
+    },
+    tx,
+  );
+  await recordAudit(
+    {
+      actor: { type: 'system' },
+      action: 'waitlist.offered',
+      entityType: 'waitlist_offer',
+      entityId: offer!.id,
+      metadata: { entryId: entry.id },
+      at: now,
+    },
+    tx,
+  );
+  await sendOffer(offer!, entry.patientId, ctx, tx);
 }
 
 async function sendOffer(

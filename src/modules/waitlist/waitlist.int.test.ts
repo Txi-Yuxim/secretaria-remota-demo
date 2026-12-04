@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { BookingContext } from '@/modules/booking/service';
 import { runDueJobs } from '@/modules/jobs';
@@ -9,6 +9,7 @@ import {
   createAppointment,
   type AppointmentContext,
 } from '@/modules/scheduling/appointments';
+import { createServiceType } from '@/modules/scheduling/availability';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
 import { getConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
@@ -139,6 +140,52 @@ describe('waiting list', () => {
     expect(message!.body).toContain('até 07/12/2026 às 11:00');
     expect(message!.body).not.toContain('Paciente');
     expect(message!.body).not.toContain('Consulta');
+  });
+
+  it('looks past any number of people ahead whose service type the time cannot hold', async () => {
+    // Longer than any free period of the seed (08–12, 14–18): never offered at 14:00.
+    const long = await createServiceType(
+      {
+        name: 'Atendimento longo',
+        durationMinutes: 300,
+        modality: 'in_person',
+        priceCents: null,
+        showPrice: false,
+        active: true,
+      },
+      actor,
+    );
+    const ahead: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const patient = await createPatient(
+        {
+          name: `Paciente na frente ${i}`,
+          phone: `+55009000011${String(i).padStart(2, '0')}`,
+          email: null,
+          cpf: null,
+          preferredChannel: 'whatsapp',
+        },
+        { actor, config: getConfig() },
+      );
+      ahead.push(
+        (
+          await addToWaitlist(
+            { patientId: patient.id, serviceTypeId: long.id, from: '2026-12-08', to: '2026-12-11' },
+            { actor, now },
+          )
+        ).id,
+      );
+    }
+    // All twelve entered the queue before "first".
+    await getDb()
+      .update(waitlistEntries)
+      .set({ createdAt: sql`now() - interval '1 hour'` })
+      .where(inArray(waitlistEntries.id, ahead));
+
+    await cancelAppointment(appointmentId, ctx);
+    await runDueJobs(now, { systemNow: now });
+    expect(await offersByPatient()).toEqual(['first:pending']);
+    expect(await entryStatus('first')).toBe('offered');
   });
 
   it('accepting books the time for that person, once', async () => {
