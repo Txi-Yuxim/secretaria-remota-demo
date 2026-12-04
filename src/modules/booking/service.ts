@@ -39,7 +39,7 @@ import { consumeRateLimit, rateLimitKey, refundRateLimit } from '@/shared/rate-l
 import { logger } from '@/shared/logger';
 import { addDays, isLocalDate, toLocalDate, type LocalDate } from '@/shared/time/zoned';
 import { linkPermissions, type LinkPermissions, type LinkRefusal } from './policy';
-import { linkExpiryFor, signAppointmentLink, verifyAppointmentLink } from './tokens';
+import { linkExpiryFor, linkStillValid, readAppointmentLink, signAppointmentLink } from './tokens';
 
 /**
  * Online booking and the patient's secure link (CLAUDE.md, sections 2 and 7).
@@ -346,11 +346,23 @@ export interface LinkView {
   permissions: LinkPermissions;
 }
 
-function verify(token: string, ctx: BookingContext): string {
-  const result = verifyAppointmentLink(token, ctx.config.sessionSecret, ctx.now);
-  if (!result.ok)
-    throw new BookingError(result.reason === 'expired' ? 'link_expired' : 'link_invalid');
-  return result.appointmentId;
+/**
+ * The appointment a link points to, if the link is genuine and still valid. Validity follows the
+ * appointment's current end (a week after it), so moving the appointment later keeps the old
+ * link working until the new date. Forged links never learn whether an appointment exists.
+ */
+async function resolveLink(token: string, ctx: BookingContext, db: DbOrTx): Promise<string> {
+  const read = readAppointmentLink(token, ctx.config.sessionSecret);
+  if (!read.ok) throw new BookingError('link_invalid');
+  const [row] = await db
+    .select({ endsAt: appointments.endsAt })
+    .from(appointments)
+    .where(eq(appointments.id, read.appointmentId));
+  if (!row) throw new BookingError('link_invalid');
+  if (!linkStillValid(read.signedExpiresAt, row.endsAt, ctx.now)) {
+    throw new BookingError('link_expired');
+  }
+  return read.appointmentId;
 }
 
 async function loadLinkView(
@@ -386,7 +398,7 @@ export async function getLinkView(
   ctx: BookingContext,
   db: DbOrTx = getDb(),
 ): Promise<LinkView> {
-  const view = await loadLinkView(verify(token, ctx), ctx, db);
+  const view = await loadLinkView(await resolveLink(token, ctx, db), ctx, db);
   await recordAudit(
     {
       actor: PUBLIC,
@@ -427,7 +439,7 @@ export async function applyLinkAction(
   ctx: BookingContext,
   db: DbOrTx = getDb(),
 ): Promise<{ token: string }> {
-  const id = verify(token, ctx);
+  const id = await resolveLink(token, ctx, db);
   const settings = await getSchedulingSettings(db);
   const actx = appointmentContext(ctx);
 

@@ -410,6 +410,23 @@ describe('secure link', () => {
     await expectCode(applyLinkAction(unknown, { action: 'cancel' }, ctxAt()), 'link_invalid');
   });
 
+  it('keeps an old link working when the team moves the appointment past its old expiry', async () => {
+    // Signed to expire on 2026-12-15 (a week after Tuesday's end). The team moves it to January.
+    const january = new Date('2027-01-12T12:00:00.000Z'); // Tuesday 09:00 local
+    await rescheduleAppointment(appointmentId, january, {
+      actor: { type: 'system' },
+      now,
+      config,
+      events,
+    });
+    const view = await getLinkView(token, ctxAt(new Date('2027-01-05T12:00:00Z')));
+    expect(view).toMatchObject({ appointmentId, startsAt: january });
+    await applyLinkAction(token, { action: 'confirm' }, ctxAt(new Date('2027-01-05T12:00:00Z')));
+    // Still a week after the new end, then no more.
+    await getLinkView(token, ctxAt(new Date('2027-01-19T12:49:00Z')));
+    await expectCode(getLinkView(token, ctxAt(new Date('2027-01-19T12:50:00Z'))), 'link_expired');
+  });
+
   it('confirms, and confirming again changes nothing', async () => {
     await applyLinkAction(token, { action: 'confirm' }, ctxAt());
     await applyLinkAction(token, { action: 'confirm' }, ctxAt());

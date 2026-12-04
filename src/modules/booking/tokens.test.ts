@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   LINK_VALID_AFTER_END_MS,
   linkExpiryFor,
+  linkStillValid,
+  readAppointmentLink,
   signAppointmentLink,
   verifyAppointmentLink,
 } from './tokens';
@@ -68,6 +70,37 @@ describe('appointment link tokens', () => {
     expect(verifyAppointmentLink(tampered, secret, new Date('2030-01-01T00:00:00Z'))).toEqual({
       ok: false,
       reason: 'invalid',
+    });
+  });
+
+  it('reads a genuine token without judging its expiry, and refuses a forged one', () => {
+    const token = signAppointmentLink(id, expires, secret);
+    expect(readAppointmentLink(token, secret)).toEqual({
+      ok: true,
+      appointmentId: id,
+      signedExpiresAt: expires,
+    });
+    expect(readAppointmentLink(`${token.slice(0, -2)}xx`, secret)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+  });
+
+  describe('linkStillValid', () => {
+    const signed = new Date('2026-12-17T13:00:00Z'); // a week after a 2026-12-10 13:00 end
+
+    it('follows the current end when the appointment moved later', () => {
+      const movedEnd = new Date('2027-01-20T13:00:00Z');
+      const newExpiry = linkExpiryFor(movedEnd);
+      expect(linkStillValid(signed, movedEnd, new Date('2027-01-05T00:00:00Z'))).toBe(true);
+      expect(linkStillValid(signed, movedEnd, new Date(newExpiry.getTime() - 1))).toBe(true);
+      expect(linkStillValid(signed, movedEnd, newExpiry)).toBe(false);
+    });
+
+    it('never ends before the expiry it was signed with', () => {
+      const movedEarlier = new Date('2026-12-08T13:00:00Z');
+      expect(linkStillValid(signed, movedEarlier, new Date(signed.getTime() - 1))).toBe(true);
+      expect(linkStillValid(signed, movedEarlier, signed)).toBe(false);
     });
   });
 
