@@ -1,0 +1,124 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { recordAudit, type AuditActor } from '@/modules/audit/audit';
+import { settings } from '@/modules/settings/schema';
+import { getDb } from '@/shared/db/client';
+import type { DbOrTx } from '@/shared/db/types';
+import { parseKeywordList } from './text';
+
+export const CHATBOT_SETTINGS_KEY = 'chatbot';
+
+export const KEYWORD_MAX = 60;
+export const KEYWORDS_MAX = 60;
+export const EMERGENCY_TEXT_MAX = 600;
+
+const keywords = z.array(z.string().trim().min(1).max(KEYWORD_MAX)).max(KEYWORDS_MAX).default([]);
+
+/**
+ * The chatbot's switches and texts, edited only by the doctor (CLAUDE.md, rules 3 and 4, and
+ * section 9). The emergency text lives here, never in the code: with nothing saved the bot is
+ * off, and every message goes to a person. The demo seed saves fictitious example texts.
+ */
+export const chatbotSettingsSchema = z
+  .object({
+    /** Off: no automatic answer at all; each conversation waits for a person. */
+    enabled: z.boolean().default(false),
+    /** Words that signal risk. Matched in every state, even while a person has the chat. */
+    emergencyKeywords: keywords,
+    /** The fixed answer to them (SAMU 192, CVV 188), approved by the doctor. */
+    emergencyText: z.string().trim().max(EMERGENCY_TEXT_MAX).default(''),
+    /**
+     * Words of questions only a person may answer (medicines, symptoms, exams): the bot does not
+     * try the FAQ and hands over at once, so it never gives clinical guidance (rule 3).
+     */
+    humanKeywords: keywords,
+  })
+  .refine((s) => !s.enabled || (s.emergencyText !== '' && s.emergencyKeywords.length > 0), {
+    message: 'enabled requires the emergency text and keywords',
+  });
+
+export type ChatbotSettings = z.infer<typeof chatbotSettingsSchema>;
+
+export const DEFAULT_CHATBOT_SETTINGS: ChatbotSettings = chatbotSettingsSchema.parse({});
+
+/** The stored settings. Missing or broken: the safe default (bot off). */
+export async function getChatbotSettings(db: DbOrTx = getDb()): Promise<ChatbotSettings> {
+  const [row] = await db
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, CHATBOT_SETTINGS_KEY));
+  const parsed = chatbotSettingsSchema.safeParse(row?.value ?? {});
+  return parsed.success ? parsed.data : DEFAULT_CHATBOT_SETTINGS;
+}
+
+export async function saveChatbotSettings(
+  value: ChatbotSettings,
+  actor: AuditActor,
+  db: DbOrTx = getDb(),
+): Promise<ChatbotSettings> {
+  const parsed = chatbotSettingsSchema.parse(value);
+  const updatedBy = actor.type === 'user' ? actor.userId : null;
+  return db.transaction(async (tx) => {
+    await tx
+      .insert(settings)
+      .values({ key: CHATBOT_SETTINGS_KEY, value: parsed, updatedBy })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: parsed, updatedBy, updatedAt: new Date() },
+      });
+    await recordAudit(
+      { actor, action: 'settings.updated', entityType: 'settings', entityId: CHATBOT_SETTINGS_KEY },
+      tx,
+    );
+    return parsed;
+  });
+}
+
+/** Keywords as the form shows them: one per line. */
+export function keywordsToText(list: readonly string[]): string {
+  return list.join('\n');
+}
+
+/** The settings form, with pt-BR messages. Pure. */
+export function parseChatbotSettingsForm(
+  fields: Record<string, string | undefined>,
+): { ok: true; value: ChatbotSettings } | { ok: false; error: string } {
+  const emergencyKeywords = parseKeywordList(fields.emergencyKeywords ?? '');
+  const humanKeywords = parseKeywordList(fields.humanKeywords ?? '');
+  const emergencyText = (fields.emergencyText ?? '').trim();
+  const enabled = fields.enabled === 'on' || fields.enabled === 'true';
+
+  for (const [label, list] of [
+    ['Palavras de urgência', emergencyKeywords],
+    ['Palavras que vão direto para uma pessoa', humanKeywords],
+  ] as const) {
+    if (list.length > KEYWORDS_MAX) {
+      return { ok: false, error: `${label}: no máximo ${KEYWORDS_MAX} palavras ou expressões.` };
+    }
+    if (list.some((k) => k.length > KEYWORD_MAX)) {
+      return { ok: false, error: `${label}: cada uma com no máximo ${KEYWORD_MAX} caracteres.` };
+    }
+  }
+  if (emergencyText.length > EMERGENCY_TEXT_MAX) {
+    return {
+      ok: false,
+      error: `Texto de urgência com no máximo ${EMERGENCY_TEXT_MAX} caracteres.`,
+    };
+  }
+  if (enabled && (emergencyText === '' || emergencyKeywords.length === 0)) {
+    return {
+      ok: false,
+      error:
+        'Para ligar o atendimento automático, preencha o texto de urgência e ao menos uma palavra de urgência.',
+    };
+  }
+  return {
+    ok: true,
+    value: chatbotSettingsSchema.parse({
+      enabled,
+      emergencyKeywords,
+      emergencyText,
+      humanKeywords,
+    }),
+  };
+}

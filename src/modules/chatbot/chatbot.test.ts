@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { readFlow, TEXTS } from './bot';
+import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from './demo-content';
+import { matchFaq, parseFaqForm } from './faq';
+import {
+  chatbotSettingsSchema,
+  DEFAULT_CHATBOT_SETTINGS,
+  parseChatbotSettingsForm,
+} from './settings';
+import { choiceNumber, isNo, isYes, matchesAny, normalizeText, parseKeywordList } from './text';
+
+describe('keyword matching', () => {
+  it('ignores accents, case and punctuation', () => {
+    expect(normalizeText('  Não CONSIGO, respirar!! ')).toBe('nao consigo respirar');
+    expect(matchesAny('NÃO consigo respirar...', ['nao consigo respirar'])).toBe(true);
+    expect(matchesAny('nao consigo respirar', ['Não consigo respirar'])).toBe(true);
+  });
+
+  it('matches whole words only', () => {
+    expect(matchesAny('Maria das Dores', ['dor'])).toBe(false);
+    expect(matchesAny('quero remarcar', ['marcar'])).toBe(false);
+    expect(matchesAny('estou com dor', ['dor'])).toBe(true);
+  });
+
+  it('reads menu numbers, yes and no', () => {
+    expect(['1', ' 2. ', '3)', '10'].map(choiceNumber)).toEqual([1, 2, 3, 10]);
+    expect(['1 consulta', 'um', ''].map(choiceNumber)).toEqual([null, null, null]);
+    expect(['Sim', 'SIM!', 's'].every(isYes)).toBe(true);
+    expect(['Não', 'nao'].every(isNo)).toBe(true);
+    expect(isYes('sim, mas antes uma dúvida')).toBe(false);
+  });
+
+  it('reads a keyword list typed one per line or with commas, without repeats', () => {
+    expect(parseKeywordList('dor no peito\n  Falta de ar , falta de AR;\n\nsangramento')).toEqual([
+      'dor no peito',
+      'Falta de ar',
+      'sangramento',
+    ]);
+  });
+});
+
+describe('FAQ matching', () => {
+  it('picks the entry with the most keywords found, and none when nothing matches', () => {
+    expect(matchFaq('qual o valor da consulta?', DEMO_FAQ)?.question).toBe(
+      'Quanto custa a consulta?',
+    );
+    expect(matchFaq('onde fica o endereço', DEMO_FAQ)?.question).toBe(
+      'Qual o endereço do consultório?',
+    );
+    expect(matchFaq('isso é grave?', DEMO_FAQ)).toBeNull();
+  });
+});
+
+describe('chatbot settings', () => {
+  it('are off by default, with no emergency text in the code', () => {
+    expect(DEFAULT_CHATBOT_SETTINGS).toEqual({
+      enabled: false,
+      emergencyKeywords: [],
+      emergencyText: '',
+      humanKeywords: [],
+    });
+  });
+
+  it('cannot be switched on without the emergency text and keywords', () => {
+    expect(chatbotSettingsSchema.safeParse({ enabled: true }).success).toBe(false);
+    expect(
+      parseChatbotSettingsForm({
+        enabled: 'on',
+        emergencyKeywords: 'dor no peito',
+        emergencyText: '',
+      }),
+    ).toEqual({ ok: false, error: expect.stringContaining('texto de urgência') });
+    expect(
+      parseChatbotSettingsForm({
+        enabled: 'on',
+        emergencyKeywords: '',
+        emergencyText: 'Ligue 192.',
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it('reads the form', () => {
+    expect(
+      parseChatbotSettingsForm({
+        enabled: 'on',
+        emergencyKeywords: 'dor no peito\nfalta de ar',
+        emergencyText: '  Ligue 192.  ',
+        humanKeywords: 'remédio, dose',
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        enabled: true,
+        emergencyKeywords: ['dor no peito', 'falta de ar'],
+        emergencyText: 'Ligue 192.',
+        humanKeywords: ['remédio', 'dose'],
+      },
+    });
+    expect(parseChatbotSettingsForm({})).toEqual({ ok: true, value: DEFAULT_CHATBOT_SETTINGS });
+  });
+
+  it('refuses texts and lists that are too long', () => {
+    expect(parseChatbotSettingsForm({ emergencyText: 'a'.repeat(601) })).toMatchObject({
+      ok: false,
+    });
+    const many = Array.from({ length: 61 }, (_, i) => `palavra${i}`).join('\n');
+    expect(parseChatbotSettingsForm({ humanKeywords: many })).toMatchObject({ ok: false });
+  });
+
+  it('demo example settings are valid and mention SAMU 192 and CVV 188', () => {
+    expect(chatbotSettingsSchema.parse(DEMO_CHATBOT_SETTINGS)).toEqual(DEMO_CHATBOT_SETTINGS);
+    expect(DEMO_CHATBOT_SETTINGS.emergencyText).toMatch(/192[\s\S]*188/);
+  });
+});
+
+describe('FAQ form', () => {
+  const valid = {
+    question: 'Tem estacionamento?',
+    keywords: 'estacionamento, vaga',
+    answer: 'Sim, no prédio.',
+    active: 'on',
+    position: '3',
+  };
+
+  it('reads a valid entry', () => {
+    expect(parseFaqForm(valid, { demoMode: true })).toEqual({
+      ok: true,
+      value: {
+        question: 'Tem estacionamento?',
+        keywords: ['estacionamento', 'vaga'],
+        answer: 'Sim, no prédio.',
+        active: true,
+        position: 3,
+      },
+    });
+  });
+
+  it.each([
+    ['no question', { question: '' }],
+    ['no answer', { answer: '' }],
+    ['no keyword', { keywords: ' , ' }],
+    ['a bad position', { position: '-1' }],
+    ['an answer too long', { answer: 'a'.repeat(1001) }],
+  ])('refuses %s', (_l, change) => {
+    expect(parseFaqForm({ ...valid, ...change }, { demoMode: true }).ok).toBe(false);
+  });
+
+  it('refuses real contact data only in the demo', () => {
+    const withPhone = { ...valid, answer: 'Ligue (11) 91234-5678.' };
+    expect(parseFaqForm(withPhone, { demoMode: true })).toMatchObject({ ok: false });
+    expect(parseFaqForm(withPhone, { demoMode: false })).toMatchObject({ ok: true });
+  });
+});
+
+describe('fixed bot texts', () => {
+  it('never carry health advice: no medicine, dose, symptom or diagnosis words', () => {
+    const fixed = [
+      TEXTS.menu('Dra. Exemplo'),
+      TEXTS.notUnderstood,
+      TEXTS.handoffRequested,
+      TEXTS.handoffNotUnderstood,
+      TEXTS.handoffClinical,
+      TEXTS.askName,
+      TEXTS.noAppointments,
+    ].join('\n');
+    expect(matchesAny(fixed, DEMO_CHATBOT_SETTINGS.humanKeywords)).toBe(false);
+  });
+
+  it('a stored flow that no longer parses is dropped', () => {
+    expect(readFlow({ step: 'book_day', typeId: 'x' })).toBeNull();
+    expect(readFlow(null)).toBeNull();
+  });
+});

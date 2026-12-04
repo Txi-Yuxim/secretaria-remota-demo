@@ -2,6 +2,10 @@ import { count } from 'drizzle-orm';
 import { DEMO_USERS } from '@/modules/auth/demo-users';
 import { hashPassword } from '@/modules/auth/password';
 import { users, type UserRole } from '@/modules/auth/schema';
+import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from '@/modules/chatbot/demo-content';
+import { faqEntries } from '@/modules/chatbot/schema';
+import { CHATBOT_SETTINGS_KEY } from '@/modules/chatbot/settings';
+import { settings } from '@/modules/settings/schema';
 import { availabilityRules, serviceTypes } from '@/modules/scheduling/schema';
 import type { AppConfig } from '../config/env';
 import type { DbOrTx } from '../db/types';
@@ -43,4 +47,13 @@ export async function seedDemo(db: DbOrTx, config: Pick<AppConfig, 'demoMode'>):
       .insert(availabilityRules)
       .values(EXAMPLE_HOURS.map((rule) => ({ ...rule, professionalId: doctorId! })));
   }
+
+  // Fictitious chatbot texts and FAQ, only when none exist yet (an edit in the demo is kept
+  // until the next reset).
+  await db
+    .insert(settings)
+    .values({ key: CHATBOT_SETTINGS_KEY, value: DEMO_CHATBOT_SETTINGS })
+    .onConflictDoNothing();
+  const [faqs] = await db.select({ n: count() }).from(faqEntries);
+  if (faqs!.n === 0) await db.insert(faqEntries).values([...DEMO_FAQ]);
 }

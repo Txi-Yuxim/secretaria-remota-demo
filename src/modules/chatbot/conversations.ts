@@ -1,0 +1,527 @@
+import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
+import { users } from '@/modules/auth/schema';
+import { patients } from '@/modules/patients/schema';
+import { normalizePhone } from '@/modules/patients/validation';
+import { serviceWindowOpen } from '@/modules/messaging/whatsapp-cloud/adapter';
+import { getDb } from '@/shared/db/client';
+import type { DbOrTx } from '@/shared/db/types';
+import { containsRealContactData, isDemoSafePhone } from '@/shared/demo/guards';
+import { createDeferredBus, eventBus, type EventBus } from '@/shared/events/bus';
+import { logger } from '@/shared/logger';
+import { runBot, type ChatConfig } from './bot';
+import {
+  conversationMessages,
+  conversations,
+  handoffs,
+  type Conversation,
+  type ConversationMessage,
+  type ConversationState,
+  type HandoffReason,
+} from './schema';
+import { getChatbotSettings } from './settings';
+
+/**
+ * WhatsApp conversations: what comes in goes through the chatbot, and the team can take any
+ * conversation, answer it and give it back to the bot (CLAUDE.md, rule 5). The same code serves
+ * the demo's simulator (/demo/whatsapp) and, from M4, the WhatsApp Cloud webhook.
+ *
+ * Answers are stored here, in the conversation's transaction. In the demo nothing more happens:
+ * the simulator shows them. Sending them through the WhatsApp Cloud adapter comes with M4.
+ */
+
+export const MESSAGE_MAX = 1000;
+/** Messages a conversation screen shows (the latest). */
+export const MESSAGES_SHOWN = 100;
+
+export type ChatErrorCode =
+  'invalid_phone' | 'invalid_text' | 'real_data' | 'not_found' | 'window_closed';
+
+export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
+  invalid_phone: 'Número de WhatsApp inválido.',
+  invalid_text: `Escreva uma mensagem de até ${MESSAGE_MAX} caracteres.`,
+  real_data:
+    'Na demonstração, não escreva telefone, e-mail ou CPF reais. Use só dados fictícios (telefone com DDD 00, e-mail @example.com).',
+  not_found: 'Conversa não encontrada.',
+  window_closed:
+    'Passaram mais de 24 horas desde a última mensagem do paciente: o WhatsApp só permite modelos aprovados. Ligue para ele ou aguarde uma nova mensagem.',
+};
+
+export class ChatError extends Error {
+  constructor(readonly code: ChatErrorCode) {
+    super(`Chat error: ${code}`);
+    this.name = 'ChatError';
+  }
+}
+
+export interface ChatContext {
+  now: Date;
+  config: ChatConfig;
+  events?: EventBus;
+}
+
+/** The sender's number as E.164. In the demo, only the fictitious area code 00. */
+export function chatPhone(raw: string, options: { demoMode: boolean }): string {
+  const phone = raw.length <= 30 ? normalizePhone(raw) : null;
+  if (!phone || (options.demoMode && !isDemoSafePhone(phone))) throw new ChatError('invalid_phone');
+  return phone;
+}
+
+/** A message's text, trimmed. In the demo, nothing that looks like real contact data. */
+export function chatText(raw: string, options: { demoMode: boolean }): string {
+  const text = raw.trim();
+  if (text.length === 0 || text.length > MESSAGE_MAX) throw new ChatError('invalid_text');
+  if (options.demoMode && containsRealContactData(text)) throw new ChatError('real_data');
+  return text;
+}
+
+async function lockConversation(phone: string, now: Date, tx: DbOrTx): Promise<Conversation> {
+  await tx
+    .insert(conversations)
+    .values({ phone, lastMessageAt: now })
+    .onConflictDoNothing({ target: conversations.phone });
+  const [row] = await tx
+    .select()
+    .from(conversations)
+    .where(eq(conversations.phone, phone))
+    .for('update');
+  return row!;
+}
+
+/**
+ * Opens a hand-off (or, for an emergency, raises the one in progress to an emergency, so the
+ * alert shows even when a person already has the chat). Call it with the conversation locked.
+ */
+async function openHandoff(
+  conversation: Conversation,
+  reason: HandoffReason,
+  now: Date,
+  tx: DbOrTx,
+): Promise<ConversationState> {
+  const [active] = await tx
+    .select()
+    .from(handoffs)
+    .where(and(eq(handoffs.conversationId, conversation.id), ne(handoffs.status, 'closed')));
+  if (active) {
+    if (reason === 'emergency' && active.reason !== 'emergency') {
+      // Back to "open": an emergency waits for someone to take it, even in a taken chat.
+      await tx.update(handoffs).set({ reason, status: 'open' }).where(eq(handoffs.id, active.id));
+      await auditHandoff(conversation.id, reason, now, tx);
+      return 'waiting_human';
+    }
+    return conversation.state === 'bot' ? 'waiting_human' : conversation.state;
+  }
+  await tx.insert(handoffs).values({ conversationId: conversation.id, reason, createdAt: now });
+  await auditHandoff(conversation.id, reason, now, tx);
+  return 'waiting_human';
+}
+
+async function auditHandoff(id: string, reason: HandoffReason, now: Date, tx: DbOrTx) {
+  await recordAudit(
+    {
+      actor: { type: 'system' },
+      action: 'conversation.handoff',
+      entityType: 'conversation',
+      entityId: id,
+      metadata: { reason },
+      at: now,
+    },
+    tx,
+  );
+  if (reason === 'emergency') {
+    // No number or text in the log: only that an emergency came in and where to look.
+    logger.warn('chat emergency: the team was alerted', { conversationId: id });
+  }
+}
+
+export interface ReceiveResult {
+  conversationId: string;
+  /** The same message id was already received: nothing was done again. */
+  duplicate: boolean;
+  replies: string[];
+}
+
+/**
+ * One message from a patient: stored, answered by the bot (or left for the team), all in one
+ * transaction with the conversation locked, so two messages of the same number are handled one
+ * after the other. The same `externalId` twice (a repeated webhook event, a double click) is
+ * stored and answered once.
+ */
+export async function receiveMessage(
+  input: { phone: string; text: string; externalId: string },
+  ctx: ChatContext,
+  db: DbOrTx = getDb(),
+): Promise<ReceiveResult> {
+  const phone = chatPhone(input.phone, ctx.config);
+  const text = chatText(input.text, ctx.config);
+  const externalId = input.externalId.trim().slice(0, 200);
+  if (!externalId) throw new ChatError('invalid_text');
+
+  // Events of bookings made in the chat go out only after the commit.
+  const deferred = createDeferredBus(ctx.events ?? eventBus);
+  const result = await db.transaction(async (tx) => {
+    const conversation = await lockConversation(phone, ctx.now, tx);
+    const [stored] = await tx
+      .insert(conversationMessages)
+      .values({
+        conversationId: conversation.id,
+        author: 'patient',
+        body: text,
+        externalId,
+        createdAt: ctx.now,
+      })
+      .onConflictDoNothing({ target: conversationMessages.externalId })
+      .returning({ id: conversationMessages.id });
+    if (!stored) return { conversationId: conversation.id, duplicate: true, replies: [] };
+
+    const settings = await getChatbotSettings(tx);
+    const outcome = await runBot(text, conversation, {
+      tx,
+      phone,
+      now: ctx.now,
+      config: ctx.config,
+      settings,
+      events: deferred,
+    });
+    let state = conversation.state;
+    if (outcome.handoff) state = await openHandoff(conversation, outcome.handoff, ctx.now, tx);
+    for (const body of outcome.replies) {
+      await tx
+        .insert(conversationMessages)
+        .values({ conversationId: conversation.id, author: 'bot', body, createdAt: ctx.now });
+    }
+    await tx
+      .update(conversations)
+      .set({
+        state,
+        flow: outcome.flow,
+        missCount: outcome.missCount,
+        lastInboundAt: ctx.now,
+        lastMessageAt: ctx.now,
+        updatedAt: new Date(),
+      })
+      .where(eq(conversations.id, conversation.id));
+    return { conversationId: conversation.id, duplicate: false, replies: outcome.replies };
+  });
+  await deferred.flush().catch((error) => {
+    logger.error('domain event handler failed', { event: 'chat', error });
+  });
+  return result;
+}
+
+// --- The team ------------------------------------------------------------------------------
+
+export interface TeamContext {
+  actor: Extract<AuditActor, { type: 'user' }>;
+  now: Date;
+}
+
+async function lockById(id: string, tx: DbOrTx): Promise<Conversation> {
+  const [row] = await tx.select().from(conversations).where(eq(conversations.id, id)).for('update');
+  if (!row) throw new ChatError('not_found');
+  return row;
+}
+
+/** Takes the conversation in the caller's transaction (already locked). */
+async function take(conversation: Conversation, ctx: TeamContext, tx: DbOrTx): Promise<void> {
+  const userId = ctx.actor.userId;
+  const [active] = await tx
+    .select()
+    .from(handoffs)
+    .where(and(eq(handoffs.conversationId, conversation.id), ne(handoffs.status, 'closed')));
+  if (active) {
+    await tx
+      .update(handoffs)
+      .set({ status: 'taken', takenBy: userId, takenAt: ctx.now })
+      .where(eq(handoffs.id, active.id));
+  } else {
+    await tx.insert(handoffs).values({
+      conversationId: conversation.id,
+      reason: 'team',
+      status: 'taken',
+      createdAt: ctx.now,
+      takenBy: userId,
+      takenAt: ctx.now,
+    });
+  }
+  await tx
+    .update(conversations)
+    .set({ state: 'human', takenBy: userId, flow: null, missCount: 0, updatedAt: new Date() })
+    .where(eq(conversations.id, conversation.id));
+  await recordAudit(
+    {
+      actor: ctx.actor,
+      action: 'conversation.taken',
+      entityType: 'conversation',
+      entityId: conversation.id,
+      at: ctx.now,
+    },
+    tx,
+  );
+}
+
+/** Someone of the team takes the conversation: the bot stops answering it (rule 5). */
+export async function takeConversation(
+  id: string,
+  ctx: TeamContext,
+  db: DbOrTx = getDb(),
+): Promise<void> {
+  await db.transaction(async (tx) => take(await lockById(id, tx), ctx, tx));
+}
+
+/** Gives the conversation back to the bot and closes the hand-off. */
+export async function releaseConversation(
+  id: string,
+  ctx: TeamContext,
+  db: DbOrTx = getDb(),
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const conversation = await lockById(id, tx);
+    await tx
+      .update(handoffs)
+      .set({ status: 'closed', closedBy: ctx.actor.userId, closedAt: ctx.now })
+      .where(and(eq(handoffs.conversationId, conversation.id), ne(handoffs.status, 'closed')));
+    await tx
+      .update(conversations)
+      .set({ state: 'bot', takenBy: null, flow: null, missCount: 0, updatedAt: new Date() })
+      .where(eq(conversations.id, conversation.id));
+    await recordAudit(
+      {
+        actor: ctx.actor,
+        action: 'conversation.released',
+        entityType: 'conversation',
+        entityId: id,
+        at: ctx.now,
+      },
+      tx,
+    );
+  });
+}
+
+/**
+ * The team answers. Whoever answers takes the conversation, if it was not theirs yet. Only
+ * within 24 h of the patient's last message: after that WhatsApp only takes approved templates.
+ */
+export async function replyAsTeam(
+  id: string,
+  rawText: string,
+  ctx: TeamContext & { demoMode: boolean },
+  db: DbOrTx = getDb(),
+): Promise<void> {
+  const text = chatText(rawText, ctx);
+  await db.transaction(async (tx) => {
+    const conversation = await lockById(id, tx);
+    if (!serviceWindowOpen(conversation.lastInboundAt, ctx.now))
+      throw new ChatError('window_closed');
+    if (conversation.state !== 'human' || conversation.takenBy !== ctx.actor.userId) {
+      await take(conversation, ctx, tx);
+    }
+    await tx.insert(conversationMessages).values({
+      conversationId: id,
+      author: 'staff',
+      staffUserId: ctx.actor.userId,
+      body: text,
+      createdAt: ctx.now,
+    });
+    await tx
+      .update(conversations)
+      .set({ lastMessageAt: ctx.now, updatedAt: new Date() })
+      .where(eq(conversations.id, id));
+    await recordAudit(
+      {
+        actor: ctx.actor,
+        action: 'conversation.replied',
+        entityType: 'conversation',
+        entityId: id,
+        at: ctx.now,
+      },
+      tx,
+    );
+  });
+}
+
+// --- Reading -------------------------------------------------------------------------------
+
+export interface ConversationSummary {
+  id: string;
+  phone: string;
+  state: ConversationState;
+  lastMessageAt: Date;
+  /** Reason of the hand-off in progress, if any. */
+  handoffReason: HandoffReason | null;
+  /** Registered patients with this number (a family may share one). */
+  patientNames: string[];
+  takenByName: string | null;
+}
+
+async function patientNamesByPhone(phones: string[], db: DbOrTx) {
+  const byPhone = new Map<string, string[]>();
+  if (phones.length === 0) return byPhone;
+  const rows = await db
+    .select({ phone: patients.phone, name: patients.name })
+    .from(patients)
+    .where(inArray(patients.phone, phones))
+    .orderBy(asc(patients.name));
+  for (const row of rows) byPhone.set(row.phone, [...(byPhone.get(row.phone) ?? []), row.name]);
+  return byPhone;
+}
+
+const STATE_ORDER = sql`case ${conversations.state} when 'waiting_human' then 0 when 'human' then 1 else 2 end`;
+
+/**
+ * The inbox: conversations waiting for a person first (emergencies on top), then the ones a person
+ * has, then the rest, newest first. Audited as a read of patient data.
+ */
+export async function listConversations(
+  ctx: { actor: AuditActor },
+  db: DbOrTx = getDb(),
+  limit = 50,
+): Promise<ConversationSummary[]> {
+  const rows = await db
+    .select({
+      conversation: conversations,
+      handoffReason: handoffs.reason,
+      takenByName: users.name,
+    })
+    .from(conversations)
+    .leftJoin(
+      handoffs,
+      and(eq(handoffs.conversationId, conversations.id), ne(handoffs.status, 'closed')),
+    )
+    .leftJoin(users, eq(users.id, conversations.takenBy))
+    .orderBy(
+      sql`case when ${handoffs.reason} = 'emergency' and ${handoffs.status} = 'open' then 0 else 1 end`,
+      STATE_ORDER,
+      desc(conversations.lastMessageAt),
+    )
+    .limit(limit);
+  const names = await patientNamesByPhone(
+    rows.map((r) => r.conversation.phone),
+    db,
+  );
+  await recordAudit(
+    {
+      actor: ctx.actor,
+      action: 'conversation.list',
+      entityType: 'conversation',
+      metadata: { results: rows.length },
+    },
+    db,
+  );
+  return rows.map((r) => ({
+    id: r.conversation.id,
+    phone: r.conversation.phone,
+    state: r.conversation.state,
+    lastMessageAt: r.conversation.lastMessageAt,
+    handoffReason: r.handoffReason,
+    patientNames: names.get(r.conversation.phone) ?? [],
+    takenByName: r.takenByName,
+  }));
+}
+
+export interface ConversationView extends ConversationSummary {
+  messages: (ConversationMessage & { staffName: string | null })[];
+  lastInboundAt: Date | null;
+  takenBy: string | null;
+}
+
+async function latestMessages(conversationId: string, db: DbOrTx) {
+  const rows = await db
+    .select({ message: conversationMessages, staffName: users.name })
+    .from(conversationMessages)
+    .leftJoin(users, eq(users.id, conversationMessages.staffUserId))
+    .where(eq(conversationMessages.conversationId, conversationId))
+    .orderBy(desc(conversationMessages.id))
+    .limit(MESSAGES_SHOWN);
+  return rows.reverse().map((r) => ({ ...r.message, staffName: r.staffName }));
+}
+
+/** One conversation for the team. Audited (in the demo, repeated views are skipped). */
+export async function getConversation(
+  id: string,
+  ctx: { actor: AuditActor; demoMode: boolean },
+  db: DbOrTx = getDb(),
+): Promise<ConversationView | null> {
+  const [row] = await db
+    .select({
+      conversation: conversations,
+      handoffReason: handoffs.reason,
+      takenByName: users.name,
+    })
+    .from(conversations)
+    .leftJoin(
+      handoffs,
+      and(eq(handoffs.conversationId, conversations.id), ne(handoffs.status, 'closed')),
+    )
+    .leftJoin(users, eq(users.id, conversations.takenBy))
+    .where(eq(conversations.id, id));
+  if (!row) return null;
+  const c = row.conversation;
+  await recordViewAudit(
+    { actor: ctx.actor, action: 'conversation.read', entityType: 'conversation', entityId: id },
+    { demoMode: ctx.demoMode },
+    db,
+  );
+  return {
+    id: c.id,
+    phone: c.phone,
+    state: c.state,
+    lastMessageAt: c.lastMessageAt,
+    lastInboundAt: c.lastInboundAt,
+    takenBy: c.takenBy,
+    handoffReason: row.handoffReason,
+    patientNames: (await patientNamesByPhone([c.phone], db)).get(c.phone) ?? [],
+    takenByName: row.takenByName,
+    messages: await latestMessages(id, db),
+  };
+}
+
+/** What the patient sees on their phone: the simulator's view. No team member's name. */
+export interface PatientSideMessage {
+  id: number;
+  from: 'patient' | 'practice';
+  /** Only to label the demo: the bot or a person of the team. */
+  byBot: boolean;
+  body: string;
+  createdAt: Date;
+}
+
+/** The demo simulator's view of one number's conversation (fictitious data only). */
+export async function getPatientSideMessages(
+  rawPhone: string,
+  options: { demoMode: boolean },
+  db: DbOrTx = getDb(),
+): Promise<PatientSideMessage[]> {
+  const phone = chatPhone(rawPhone, options);
+  const [conversation] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.phone, phone));
+  if (!conversation) return [];
+  return (await latestMessages(conversation.id, db)).map((m) => ({
+    id: m.id,
+    from: m.author === 'patient' ? 'patient' : 'practice',
+    byBot: m.author === 'bot',
+    body: m.body,
+    createdAt: m.createdAt,
+  }));
+}
+
+export interface InboxAlerts {
+  /** Hand-offs nobody has taken yet. */
+  waiting: number;
+  /** Of those, emergencies: shown in red on every panel page. */
+  emergencies: number;
+}
+
+/** Counts for the panel's alert banner. No patient data. */
+export async function getInboxAlerts(db: DbOrTx = getDb()): Promise<InboxAlerts> {
+  const rows = await db
+    .select({ reason: handoffs.reason, n: count() })
+    .from(handoffs)
+    .where(eq(handoffs.status, 'open'))
+    .groupBy(handoffs.reason);
+  const waiting = rows.reduce((sum, r) => sum + r.n, 0);
+  const emergencies = rows.find((r) => r.reason === 'emergency')?.n ?? 0;
+  return { waiting, emergencies };
+}

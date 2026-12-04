@@ -1,0 +1,441 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { users } from '@/modules/auth/schema';
+import { consents, patients } from '@/modules/patients/schema';
+import { createPatient } from '@/modules/patients/service';
+import { createAppointment } from '@/modules/scheduling/appointments';
+import { appointments, serviceTypes } from '@/modules/scheduling/schema';
+import { getConfig } from '@/shared/config/env';
+import { getDb } from '@/shared/db/client';
+import { seedDemo } from '@/shared/demo/seed';
+import { createEventBus } from '@/shared/events/bus';
+import { TEXTS } from './bot';
+import {
+  ChatError,
+  getConversation,
+  getInboxAlerts,
+  getPatientSideMessages,
+  listConversations,
+  receiveMessage,
+  releaseConversation,
+  replyAsTeam,
+  takeConversation,
+  type TeamContext,
+} from './conversations';
+import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from './demo-content';
+import { createFaqEntry, deleteFaqEntry, listFaqEntries, updateFaqEntry } from './faq';
+import { conversationMessages, conversations, handoffs } from './schema';
+import { saveChatbotSettings } from './settings';
+
+// Monday 2026-12-07, 09:00 in São Paulo. The seed opens Mon–Fri 08–12 and 14–18.
+const now = new Date('2026-12-07T12:00:00Z');
+const PHONE = '+5500900000001';
+const OTHER_PHONE = '+5500900000002';
+const system = { type: 'system' as const };
+
+const chatCtx = (at: Date = now) => ({ now: at, config: getConfig(), events: createEventBus() });
+
+async function say(text: string, phone = PHONE, at: Date = now) {
+  return receiveMessage({ phone, text, externalId: randomUUID() }, chatCtx(at));
+}
+
+async function conversationOf(phone = PHONE) {
+  const [row] = await getDb().select().from(conversations).where(eq(conversations.phone, phone));
+  return row!;
+}
+
+async function activeHandoff(phone = PHONE) {
+  const c = await conversationOf(phone);
+  const rows = await getDb().select().from(handoffs).where(eq(handoffs.conversationId, c.id));
+  return rows.find((h) => h.status !== 'closed') ?? null;
+}
+
+let team: TeamContext;
+
+beforeEach(async () => {
+  await seedDemo(getDb(), { demoMode: true });
+  const [doctor] = await getDb().select().from(users).where(eq(users.role, 'staff'));
+  team = { actor: { type: 'user', userId: doctor!.id }, now };
+});
+
+describe('menu and FAQ', () => {
+  it('answers a greeting with the menu, which says it does not answer health questions', async () => {
+    const { replies } = await say('Oi');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toContain('1. Marcar consulta');
+    expect(replies[0]).toContain('5. Falar com uma pessoa');
+    expect(replies[0]).toContain('Não respondo perguntas sobre saúde');
+  });
+
+  it('answers a frequent question with the approved text only', async () => {
+    const { replies } = await say('Qual é o endereço de vocês?');
+    expect(replies).toEqual([DEMO_FAQ[0]!.answer, TEXTS.menuHint]);
+  });
+
+  it('lists the questions and answers the one picked by number', async () => {
+    const list = await say('4');
+    expect(list.replies[0]).toContain(`1. ${DEMO_FAQ[0]!.question}`);
+    const { replies } = await say('3');
+    expect(replies[0]).toBe(DEMO_FAQ[2]!.answer);
+  });
+
+  it('follows the FAQ the doctor edits: new, changed, switched off and deleted entries', async () => {
+    const entry = await createFaqEntry(
+      {
+        question: 'Tem acessibilidade?',
+        keywords: ['acessibilidade', 'cadeira de rodas'],
+        answer: 'Resposta de teste sobre acesso.',
+        active: true,
+        position: 9,
+      },
+      system,
+    );
+    expect((await say('vocês tem acessibilidade?')).replies[0]).toBe(
+      'Resposta de teste sobre acesso.',
+    );
+    await updateFaqEntry(
+      entry.id,
+      { ...entry, answer: 'Outra resposta de teste.', keywords: entry.keywords },
+      system,
+    );
+    expect((await say('cadeira de rodas')).replies[0]).toBe('Outra resposta de teste.');
+    await updateFaqEntry(entry.id, { ...entry, active: false }, system);
+    expect((await say('cadeira de rodas')).replies[0]).toBe(TEXTS.notUnderstood);
+    await deleteFaqEntry(entry.id, system);
+    expect((await listFaqEntries()).map((e) => e.id)).not.toContain(entry.id);
+  });
+});
+
+describe('emergency (rule 4)', () => {
+  it('answers with the fixed text from settings and alerts the team at once', async () => {
+    expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+    const { replies } = await say('Estou com DOR NO PEITO agora');
+    expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+    expect(replies[0]).toContain('192');
+    expect(replies[0]).toContain('188');
+    expect((await conversationOf()).state).toBe('waiting_human');
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+  });
+
+  it('uses the text the doctor saved, not one from the code', async () => {
+    await saveChatbotSettings(
+      { ...DEMO_CHATBOT_SETTINGS, emergencyText: 'Texto de urgência de teste: ligue 192.' },
+      system,
+    );
+    expect((await say('falta de ar')).replies).toEqual(['Texto de urgência de teste: ligue 192.']);
+  });
+
+  it('still answers and raises the alert while a person has the conversation', async () => {
+    await say('oi');
+    const c = await conversationOf();
+    await takeConversation(c.id, team);
+    expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+    const { replies } = await say('quero morrer');
+    expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+    // Taking it again clears the alert.
+    await takeConversation(c.id, team);
+    expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+  });
+
+  it('matches without accents or case, as whole words', async () => {
+    expect((await say('nao consigo respirar')).replies).toEqual([
+      DEMO_CHATBOT_SETTINGS.emergencyText,
+    ]);
+    // "Urgências" is not the keyword "urgência".
+    expect((await say('Vocês atendem urgências?', OTHER_PHONE)).replies[0]).not.toBe(
+      DEMO_CHATBOT_SETTINGS.emergencyText,
+    );
+  });
+});
+
+describe('not understood and hand-off (rule 5, section 8)', () => {
+  it('says it did not understand once, and calls a person the second time in a row', async () => {
+    const first = await say('xpto qwerty');
+    expect(first.replies[0]).toBe(TEXTS.notUnderstood);
+    expect(first.replies[1]).toContain('1. Marcar consulta');
+    expect((await conversationOf()).state).toBe('bot');
+    expect(await activeHandoff()).toBeNull();
+
+    const second = await say('asdf zxcv');
+    expect(second.replies).toEqual([TEXTS.handoffNotUnderstood]);
+    expect((await conversationOf()).state).toBe('waiting_human');
+    expect(await activeHandoff()).toMatchObject({ reason: 'not_understood', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 0 });
+
+    // While waiting for a person, the bot stays quiet; the message is kept for the team.
+    expect((await say('alô?')).replies).toEqual([]);
+    const view = await getConversation((await conversationOf()).id, {
+      actor: system,
+      demoMode: true,
+    });
+    expect(view!.messages.at(-1)).toMatchObject({ author: 'patient', body: 'alô?' });
+  });
+
+  it('only counts misses in a row: an understood message starts over', async () => {
+    await say('xpto qwerty');
+    await say('oi');
+    await say('asdf zxcv');
+    expect((await conversationOf()).state).toBe('bot');
+  });
+
+  it('a wrong answer inside a flow repeats the question and counts as a miss', async () => {
+    await say('1');
+    const typeList = await say('9');
+    expect(typeList.replies[0]).toBe(TEXTS.notUnderstood);
+    expect(typeList.replies[1]).toContain(TEXTS.pickType);
+    expect((await say('99')).replies).toEqual([TEXTS.handoffNotUnderstood]);
+  });
+
+  it.each(['5', 'quero falar com uma pessoa', 'Atendente, por favor'])(
+    'hands over when the patient asks for a person: %s',
+    async (text) => {
+      expect((await say(text)).replies).toEqual([TEXTS.handoffRequested]);
+      expect(await activeHandoff()).toMatchObject({ reason: 'requested' });
+    },
+  );
+
+  it('the team takes, answers and gives the conversation back to the bot', async () => {
+    await say('5');
+    const id = (await conversationOf()).id;
+    await takeConversation(id, team);
+    expect(await conversationOf()).toMatchObject({ state: 'human', takenBy: team.actor.userId });
+    expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+    expect((await say('oi')).replies).toEqual([]);
+
+    await replyAsTeam(id, 'Olá! Aqui é a equipe, como posso ajudar?', { ...team, demoMode: true });
+    const side = await getPatientSideMessages(PHONE, { demoMode: true });
+    expect(side.at(-1)).toMatchObject({
+      from: 'practice',
+      byBot: false,
+      body: 'Olá! Aqui é a equipe, como posso ajudar?',
+    });
+
+    await releaseConversation(id, team);
+    expect(await conversationOf()).toMatchObject({ state: 'bot', takenBy: null });
+    expect(await activeHandoff()).toBeNull();
+    expect((await say('oi')).replies[0]).toContain('1. Marcar consulta');
+  });
+
+  it('answering takes a conversation that was waiting', async () => {
+    await say('5');
+    const id = (await conversationOf()).id;
+    await replyAsTeam(id, 'Oi, pode falar.', { ...team, demoMode: true });
+    expect(await conversationOf()).toMatchObject({ state: 'human', takenBy: team.actor.userId });
+    expect(await activeHandoff()).toMatchObject({ status: 'taken', takenBy: team.actor.userId });
+  });
+
+  it('the team may take a conversation the bot is handling', async () => {
+    await say('oi');
+    await takeConversation((await conversationOf()).id, team);
+    expect(await activeHandoff()).toMatchObject({ reason: 'team', status: 'taken' });
+  });
+
+  it('refuses free text from the team more than 24 h after the patient last wrote', async () => {
+    await say('5');
+    const id = (await conversationOf()).id;
+    const later = new Date(now.getTime() + 25 * 60 * 60_000);
+    await expect(
+      replyAsTeam(id, 'Oi?', { ...team, now: later, demoMode: true }),
+    ).rejects.toMatchObject({ code: 'window_closed' });
+  });
+
+  it('lists waiting conversations first, emergencies on top, with the patients of the number', async () => {
+    await createPatient(
+      {
+        name: 'Paciente Teste',
+        phone: OTHER_PHONE,
+        email: null,
+        cpf: null,
+        preferredChannel: 'whatsapp',
+      },
+      { actor: system, config: getConfig() },
+    );
+    await say('oi', '+5500900000003');
+    await say('5', PHONE);
+    await say('sangramento', OTHER_PHONE);
+    const list = await listConversations({ actor: system });
+    expect(list.map((c) => c.phone)).toEqual([OTHER_PHONE, PHONE, '+5500900000003']);
+    expect(list[0]).toMatchObject({ handoffReason: 'emergency', patientNames: ['Paciente Teste'] });
+  });
+});
+
+describe('never clinical guidance (rule 3)', () => {
+  it.each([
+    'Posso tomar remédio antes da consulta?',
+    'Qual a dose certa?',
+    'Estou com febre desde ontem, o que faço?',
+    'Quanto custa o exame?',
+    'Saiu o resultado, está tudo bem?',
+  ])('hands "%s" to a person without trying the FAQ', async (text) => {
+    const { replies } = await say(text);
+    expect(replies).toEqual([TEXTS.handoffClinical]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it('a question nobody approved an answer for is never answered with one', async () => {
+    const answers = new Set(DEMO_FAQ.map((f) => f.answer));
+    for (const text of ['isso é grave?', 'devo me preocupar?']) {
+      const { replies } = await say(text, `+55009000001${text.length}`);
+      expect(replies.some((r) => answers.has(r))).toBe(false);
+    }
+  });
+
+  it('with the bot switched off, everything goes to a person without an automatic answer', async () => {
+    await saveChatbotSettings({ ...DEMO_CHATBOT_SETTINGS, enabled: false }, system);
+    expect((await say('qual o endereço?')).replies).toEqual([]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'bot_off' });
+    // The emergency answer does not depend on the switch.
+    expect((await say('dor no peito')).replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+  });
+});
+
+describe('agendar, remarcar, cancelar through the agenda module', () => {
+  async function firstType() {
+    const [type] = await getDb()
+      .select()
+      .from(serviceTypes)
+      .where(eq(serviceTypes.name, 'Consulta'));
+    return type!;
+  }
+
+  it('books: type, day, time, name, consent, then the patient link', async () => {
+    expect((await say('quero marcar uma consulta')).replies[0]).toContain(TEXTS.pickType);
+    expect((await say('1')).replies[0]).toContain(TEXTS.pickDay);
+    const times = await say('1');
+    expect(times.replies[0]).toContain('Horários livres em segunda, 07/12');
+    expect(times.replies[0]).toContain('1. 11:00');
+    expect((await say('1')).replies).toEqual([TEXTS.askName]);
+    const consent = await say('Paciente Teste');
+    expect(consent.replies[0]).toContain('Texto fictício de demonstração');
+    const done = await say('SIM');
+    expect(done.replies[0]).toMatch(
+      /^Pronto! Consulta marcada com Dra\. Marina Exemplo: hoje, às 11:00\. .*\/consulta\/[\w-]+\.[\w-]+$/,
+    );
+    expect(done.replies[0]).not.toContain('Paciente Teste');
+
+    const [booked] = await getDb()
+      .select({ a: appointments, phone: patients.phone, name: patients.name })
+      .from(appointments)
+      .innerJoin(patients, eq(patients.id, appointments.patientId));
+    expect(booked).toMatchObject({ phone: PHONE, name: 'Paciente Teste' });
+    expect(booked!.a).toMatchObject({ source: 'public', serviceTypeId: (await firstType()).id });
+    expect(await getDb().select().from(consents)).toHaveLength(1);
+    expect((await conversationOf()).flow).toBeNull();
+  });
+
+  it('saying no to the consent books nothing', async () => {
+    await say('1');
+    await say('1');
+    await say('1');
+    await say('1');
+    await say('Paciente Teste');
+    expect((await say('não')).replies).toEqual([TEXTS.gaveUp]);
+    expect(await getDb().select().from(appointments)).toHaveLength(0);
+  });
+
+  async function bookedFor(phone: string, startsAt: Date) {
+    const type = await firstType();
+    return createAppointment(
+      {
+        patient: {
+          create: {
+            name: 'Paciente Teste',
+            phone,
+            email: null,
+            cpf: null,
+            preferredChannel: 'whatsapp',
+          },
+        },
+        serviceTypeId: type.id,
+        startsAt,
+        source: 'panel',
+      },
+      { actor: system, now, config: getConfig(), events: createEventBus() },
+    );
+  }
+
+  // Thursday 10/12 at 14:00 local.
+  const thursday = new Date('2026-12-10T17:00:00Z');
+
+  it('cancels an appointment of this number, after a yes', async () => {
+    const a = await bookedFor(PHONE, thursday);
+    const ask = await say('cancelar');
+    expect(ask.replies[0]).toBe(TEXTS.confirmCancel('quinta, 10/12/2026, às 14:00'));
+    expect((await say('sim')).replies[0]).toContain('cancelada');
+    const [row] = await getDb().select().from(appointments).where(eq(appointments.id, a.id));
+    expect(row!.status).toBe('cancelled');
+  });
+
+  it('reschedules within the same rules as the link', async () => {
+    const a = await bookedFor(PHONE, thursday);
+    expect((await say('2')).replies[0]).toContain(TEXTS.pickDay);
+    await say('1');
+    const done = await say('1');
+    expect(done.replies[0]).toMatch(
+      /^Pronto! Sua consulta com Dra\. Marina Exemplo foi remarcada para hoje, às 11:00/,
+    );
+    const [row] = await getDb().select().from(appointments).where(eq(appointments.id, a.id));
+    expect(row).toMatchObject({ patientRescheduleCount: 1, status: 'scheduled' });
+  });
+
+  it('refuses to cancel after the deadline, like the link does', async () => {
+    await bookedFor(PHONE, new Date('2026-12-07T19:00:00Z'));
+    const { replies } = await say('3');
+    expect(replies[0]).toContain('O prazo para cancelar ou remarcar por aqui já passou');
+  });
+
+  it("never shows or changes another number's appointments", async () => {
+    await bookedFor(PHONE, thursday);
+    expect((await say('3', OTHER_PHONE)).replies).toEqual([TEXTS.noAppointments]);
+    expect((await say('2', OTHER_PHONE)).replies).toEqual([TEXTS.noAppointments]);
+  });
+
+  it('lists several appointments by date and time only', async () => {
+    await bookedFor(PHONE, thursday);
+    await bookedFor(PHONE, new Date('2026-12-11T17:00:00Z'));
+    const { replies } = await say('3');
+    expect(replies[0]).toContain('1. quinta, 10/12/2026, às 14:00');
+    expect(replies[0]).toContain('2. sexta, 11/12/2026, às 14:00');
+    expect(replies[0]).not.toContain('Paciente');
+    expect(replies[0]).not.toContain('Consulta (');
+  });
+});
+
+describe('messages in, safely', () => {
+  it('stores and answers the same message id once (repeated webhook event)', async () => {
+    const input = { phone: PHONE, text: 'oi', externalId: 'wamid.teste-1' };
+    const first = await receiveMessage(input, chatCtx());
+    const again = await receiveMessage(input, chatCtx());
+    expect(first.duplicate).toBe(false);
+    expect(again).toMatchObject({ duplicate: true, replies: [] });
+    expect(await getDb().select().from(conversationMessages)).toHaveLength(2);
+  });
+
+  it.each([
+    ['a real phone number', { phone: '+5511912345678', text: 'oi' }, 'invalid_phone'],
+    ['a real phone in the text', { phone: PHONE, text: 'me liga no (11) 91234-5678' }, 'real_data'],
+    ['a CPF in the text', { phone: PHONE, text: 'meu cpf é 123.456.789-09' }, 'real_data'],
+    ['a real e-mail', { phone: PHONE, text: 'paciente@gmail.com' }, 'real_data'],
+    ['an empty message', { phone: PHONE, text: '   ' }, 'invalid_text'],
+    ['a message too long', { phone: PHONE, text: 'a'.repeat(1001) }, 'invalid_text'],
+  ])('refuses %s in the demo and stores nothing', async (_l, input, code) => {
+    const error = await receiveMessage({ ...input, externalId: randomUUID() }, chatCtx()).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ChatError);
+    expect((error as ChatError).code).toBe(code);
+    expect(await getDb().select().from(conversationMessages)).toHaveLength(0);
+  });
+
+  it('refuses real contact data in the team answer too', async () => {
+    await say('5');
+    const id = (await conversationOf()).id;
+    await expect(
+      replyAsTeam(id, 'Ligue para (11) 91234-5678', { ...team, demoMode: true }),
+    ).rejects.toMatchObject({ code: 'real_data' });
+  });
+});
