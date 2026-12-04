@@ -38,6 +38,13 @@ export const schedulingSettingsSchema = z.object({
   reminderDayBeforeHour: z.number().int().min(0).max(23).default(18),
   /** How many hours before the start the second reminder goes out. */
   reminderHoursBefore: z.number().int().min(1).max(12).default(3),
+  /** How long a person on the waiting list has to accept a freed time. */
+  waitlistOfferMinutes: z
+    .number()
+    .int()
+    .min(15)
+    .max(24 * 60)
+    .default(120),
 });
 
 export type SchedulingSettings = z.infer<typeof schedulingSettingsSchema>;
@@ -159,6 +166,14 @@ export const SCHEDULING_SETTING_FIELDS: readonly SchedulingSettingField[] = [
     min: 1,
     max: 12,
     hint: 'Ex.: 3 = o lembrete sai 3 horas antes do horário.',
+  },
+  {
+    key: 'waitlistOfferMinutes',
+    label: 'Prazo para aceitar um horário da lista de espera',
+    unit: 'minutos',
+    min: 15,
+    max: 24 * 60,
+    hint: 'Sem resposta nesse prazo, o horário é oferecido à próxima pessoa da fila.',
   },
 ];
 

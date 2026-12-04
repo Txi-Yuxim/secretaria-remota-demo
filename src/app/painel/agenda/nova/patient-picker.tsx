@@ -11,9 +11,12 @@ type Found = { id: string; name: string; phone: string };
 export function PatientPicker({
   demoMode,
   initial,
+  allowNew = true,
 }: {
   demoMode: boolean;
   initial: { id: string; name: string } | null;
+  /** False: only registered patients (e.g. the waiting list). */
+  allowNew?: boolean;
 }) {
   const [mode, setMode] = useState<'existing' | 'new'>('existing');
   const [query, setQuery] = useState('');
@@ -44,10 +47,12 @@ export function PatientPicker({
     <fieldset className="flex flex-col gap-3">
       <legend className={ui.h2}>Paciente</legend>
       <input type="hidden" name="patientMode" value={mode} />
-      <div className="flex gap-2">
-        {tab('existing', 'Já cadastrado')}
-        {tab('new', 'Paciente novo')}
-      </div>
+      {allowNew && (
+        <div className="flex gap-2">
+          {tab('existing', 'Já cadastrado')}
+          {tab('new', 'Paciente novo')}
+        </div>
+      )}
 
       {mode === 'existing' ? (
         <div className="flex flex-col gap-2">

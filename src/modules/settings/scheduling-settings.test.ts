@@ -14,6 +14,7 @@ const valid = {
   maxReschedules: '1',
   reminderDayBeforeHour: '19',
   reminderHoursBefore: '2',
+  waitlistOfferMinutes: '60',
 };
 
 describe('scheduling settings form', () => {
@@ -35,6 +36,7 @@ describe('scheduling settings form', () => {
         maxReschedules: 1,
         reminderDayBeforeHour: 19,
         reminderHoursBefore: 2,
+        waitlistOfferMinutes: 60,
       },
     });
   });
@@ -53,6 +55,7 @@ describe('scheduling settings form', () => {
     ['minAdvanceMinutes', 'abc', 'Antecedência mínima para marcar'],
     ['reminderDayBeforeHour', '24', 'Lembrete da véspera, às: use um número inteiro de 0 a 23'],
     ['reminderHoursBefore', '0', 'Segundo lembrete, antes da consulta'],
+    ['waitlistOfferMinutes', '10', 'Prazo para aceitar um horário da lista de espera'],
   ])('refuses %s = %j with a clear message', (key, value, message) => {
     const result = parseSchedulingSettingsForm({ ...valid, [key]: value });
     expect(result.ok).toBe(false);

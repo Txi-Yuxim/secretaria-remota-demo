@@ -38,6 +38,8 @@ const ERROR_STATUS: Record<BookingErrorCode, number> = {
   link_invalid: 404,
   link_expired: 410,
   rate_limited: 429,
+  offer_unavailable: 409,
+  offer_expired: 410,
   not_open: 409,
   started: 409,
   already_confirmed: 409,

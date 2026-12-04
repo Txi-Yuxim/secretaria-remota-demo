@@ -60,6 +60,8 @@ export type BookingErrorCode =
   | 'link_invalid'
   | 'link_expired'
   | 'rate_limited'
+  | 'offer_unavailable'
+  | 'offer_expired'
   | LinkRefusal;
 
 export const BOOKING_ERROR_MESSAGES: Record<BookingErrorCode, string> = {
@@ -74,6 +76,8 @@ export const BOOKING_ERROR_MESSAGES: Record<BookingErrorCode, string> = {
   // Same words for the per-IP and the per-phone limit: the answer never tells which one,
   // so it reveals nothing about bookings made with someone else's number.
   rate_limited: 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.',
+  offer_unavailable: 'Este horário não está mais reservado para você.',
+  offer_expired: 'O prazo para aceitar este horário já passou. Ele foi oferecido a outra pessoa.',
   not_open: 'Esta consulta já foi cancelada ou encerrada.',
   started: 'O horário desta consulta já passou.',
   already_confirmed: 'Presença já confirmada.',

@@ -142,7 +142,7 @@ describe('outbox: jobs are written in the same transaction as the appointment', 
     expect((await messageJobs(soon.id)).map((j) => j.kind)).toEqual(['booking_confirmation']);
   });
 
-  it('rescheduling cancels the old reminders and plans new ones', async () => {
+  it('rescheduling cancels the old reminders, plans new ones and frees the old time', async () => {
     const appointment = await book();
     const friday9 = new Date('2026-12-11T12:00:00Z');
     await rescheduleAppointment(appointment.id, friday9, ctx);
@@ -157,9 +157,14 @@ describe('outbox: jobs are written in the same transaction as the appointment', 
       'reminder_day_before',
       'reminder_hours_before',
     ]);
+    const [freed] = await getDb()
+      .select()
+      .from(scheduledJobs)
+      .where(eq(scheduledJobs.type, 'waitlist.slot_freed'));
+    expect(freed!.payload.startsAt).toBe(thursday14.toISOString());
   });
 
-  it('cancelling cancels the reminders and announces it', async () => {
+  it('cancelling cancels the reminders, announces it and tells the waiting list', async () => {
     const appointment = await book();
     await cancelAppointment(appointment.id, ctx);
     const jobs = await messageJobs(appointment.id);
@@ -167,6 +172,8 @@ describe('outbox: jobs are written in the same transaction as the appointment', 
       'cancellation_notice',
     ]);
     expect(jobs.filter((j) => j.status === 'cancelled')).toHaveLength(3);
+    const types = await getDb().select({ type: scheduledJobs.type }).from(scheduledJobs);
+    expect(types.map((t) => t.type)).toContain('waitlist.slot_freed');
   });
 
   it('a no-show or completed appointment has nothing more to remind', async () => {

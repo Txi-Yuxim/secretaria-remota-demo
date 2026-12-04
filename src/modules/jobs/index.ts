@@ -1,4 +1,5 @@
 import { notificationHandlers } from '@/modules/notifications/handlers';
+import { waitlistHandlers } from '@/modules/waitlist/handlers';
 import { getConfig, type AppConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
@@ -17,6 +18,7 @@ import { ensureDailyCleanup, maintenanceHandlers } from './maintenance';
 export function jobHandlers(config: AppConfig): JobHandlers {
   return {
     ...notificationHandlers(config),
+    ...waitlistHandlers(config),
     ...maintenanceHandlers(config),
   };
 }

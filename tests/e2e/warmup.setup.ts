@@ -22,12 +22,18 @@ const PAGES = [
   '/painel/minha-agenda',
   '/painel/minha-agenda/bloqueios/00000000-0000-4000-8000-000000000000',
   '/painel/importar',
+  '/painel/lista-de-espera',
   '/demo/outbox',
+  '/lista-de-espera/warmup.invalid',
   '/painel/configuracoes',
 ];
 
 /** Public API routes: without an Origin header they answer 403 before touching anything. */
-const API_ROUTES = ['/api/public/bookings', '/api/public/appointment-links'];
+const API_ROUTES = [
+  '/api/public/bookings',
+  '/api/public/appointment-links',
+  '/api/public/waitlist-offers',
+];
 
 setup('warm up the server', async ({ request }) => {
   setup.setTimeout(5 * 60_000);
