@@ -24,6 +24,10 @@ export const RATE_LIMITS = {
   panelAction: { limit: 120, windowSeconds: 60 },
   /** The demo's "Avançar o tempo" and "Voltar ao horário real" buttons. */
   demoClock: { limit: 10, windowSeconds: 10 * 60 },
+  /** Messages typed in the demo's WhatsApp simulator. */
+  demoChatSend: { limit: 40, windowSeconds: 5 * 60 },
+  /** The simulator asking for new messages (it polls every few seconds). */
+  demoChatRead: { limit: 150, windowSeconds: 5 * 60 },
   /** Calls to /api/jobs/run (also protected by CRON_SECRET). */
   jobsRun: { limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitRule>;

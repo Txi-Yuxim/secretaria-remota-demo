@@ -8,6 +8,7 @@ import { getConfig } from '@/shared/config/env';
 import { appNow } from '@/shared/demo/clock';
 import { formatDateTime } from '@/shared/time/zoned';
 import { runDueJobsInline } from '../../_lib/jobs';
+import { MessageText } from '../../_ui/message-text';
 import { publicPageAllowed } from '../../_lib/public';
 import { PublicMain, TooManyRequests } from '../../_ui/public-notices';
 import { ui } from '../../_ui/styles';
@@ -20,28 +21,6 @@ export const metadata: Metadata = {
 
 /** How many messages the page shows (newest first). */
 const SHOWN = 50;
-
-const URL_PATTERN = /(https?:\/\/[^\s]+)/g;
-
-/** The message text with its links clickable (a trailing period is not part of the link). */
-function MessageText({ body }: { body: string }) {
-  return (
-    <p className="whitespace-pre-wrap break-words">
-      {body.split(URL_PATTERN).map((part, index) => {
-        if (index % 2 === 0) return part;
-        const url = part.replace(/[.,]$/, '');
-        return (
-          <span key={index}>
-            <a href={url} className="text-sky-800 underline">
-              {url}
-            </a>
-            {part.slice(url.length)}
-          </span>
-        );
-      })}
-    </p>
-  );
-}
 
 /**
  * The demo's simulated outbox (CLAUDE.md, section 15): every message the system would have sent,
