@@ -34,6 +34,10 @@ export const schedulingSettingsSchema = z.object({
     .default(24),
   /** How many times a patient may reschedule one appointment by themselves. */
   maxReschedules: z.number().int().min(0).max(10).default(2),
+  /** Hour of the day before (local time) when the first reminder goes out. */
+  reminderDayBeforeHour: z.number().int().min(0).max(23).default(18),
+  /** How many hours before the start the second reminder goes out. */
+  reminderHoursBefore: z.number().int().min(1).max(12).default(3),
 });
 
 export type SchedulingSettings = z.infer<typeof schedulingSettingsSchema>;
@@ -139,6 +143,22 @@ export const SCHEDULING_SETTING_FIELDS: readonly SchedulingSettingField[] = [
     min: 0,
     max: 10,
     hint: 'Pelo link. A equipe continua podendo remarcar pelo painel.',
+  },
+  {
+    key: 'reminderDayBeforeHour',
+    label: 'Lembrete da véspera, às',
+    unit: 'horas',
+    min: 0,
+    max: 23,
+    hint: 'Ex.: 18 = o lembrete sai às 18:00 do dia anterior.',
+  },
+  {
+    key: 'reminderHoursBefore',
+    label: 'Segundo lembrete, antes da consulta',
+    unit: 'horas',
+    min: 1,
+    max: 12,
+    hint: 'Ex.: 3 = o lembrete sai 3 horas antes do horário.',
   },
 ];
 

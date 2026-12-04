@@ -22,6 +22,7 @@ import {
 } from '@/shared/events/bus';
 import { logger } from '@/shared/logger';
 import { getProfessionalId } from './availability';
+import { recordAppointmentEffects } from './effects';
 import {
   appointments,
   serviceTypes,
@@ -232,6 +233,8 @@ export async function createAppointment(
         },
         tx,
       );
+      // Reminders and the "booked" message, in this same transaction (outbox).
+      await recordAppointmentEffects({ kind: 'created', appointment: row! }, ctx.now, tx);
       return row!;
     })
     .catch(translateDbError);
@@ -284,6 +287,11 @@ export async function rescheduleAppointment(
             ...(options.byPatient ? { byPatient: true } : {}),
           },
         },
+        tx,
+      );
+      await recordAppointmentEffects(
+        { kind: 'rescheduled', appointment: row!, previous: current },
+        ctx.now,
         tx,
       );
       return { row: row!, previous: current.startsAt };
@@ -343,7 +351,10 @@ export async function updateAppointment(
     .catch(translateDbError);
 }
 
-/** Frees the time slot. Later (D3) the waiting list reacts to `appointment.cancelled`. */
+/**
+ * Frees the time slot. In the same transaction: pending reminders are cancelled, the
+ * cancellation notice is planned and the waiting list is told (outbox).
+ */
 export async function cancelAppointment(
   id: string,
   ctx: AppointmentContext,
@@ -367,6 +378,7 @@ export async function cancelAppointment(
       },
       tx,
     );
+    await recordAppointmentEffects({ kind: 'cancelled', appointment: row! }, ctx.now, tx);
     return row!;
   });
   await publish(ctx, 'appointment.cancelled', { appointmentId: id });
@@ -413,6 +425,9 @@ export async function setAppointmentStatus(
       },
       tx,
     );
+    if (status !== 'confirmed') {
+      await recordAppointmentEffects({ kind: 'closed', appointment: row! }, ctx.now, tx);
+    }
     return row!;
   });
   await publish(ctx, STATUS_EVENTS[status], { appointmentId: id });

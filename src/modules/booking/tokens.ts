@@ -106,3 +106,24 @@ export function verifyAppointmentLink(token: string, secret: string, now: Date):
   if (now >= read.signedExpiresAt) return { ok: false, reason: 'expired' };
   return { ok: true, appointmentId: read.appointmentId, expiresAt: read.signedExpiresAt };
 }
+
+/** Path of an appointment's page for a token. */
+export function appointmentLinkPath(token: string): string {
+  return `/consulta/${token}`;
+}
+
+/**
+ * The patient's full link to an appointment, as messages and the panel show it. Signed now, valid
+ * until a week after the appointment's end (and later if the appointment moves later).
+ */
+export function patientLinkUrl(
+  appointment: { id: string; endsAt: Date },
+  config: { sessionSecret: string; appBaseUrl: string },
+): string {
+  const token = signAppointmentLink(
+    appointment.id,
+    linkExpiryFor(appointment.endsAt),
+    config.sessionSecret,
+  );
+  return new URL(appointmentLinkPath(token), config.appBaseUrl).toString();
+}
