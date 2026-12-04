@@ -448,6 +448,22 @@ export async function applyLinkAction(
   db: DbOrTx = getDb(),
 ): Promise<{ token: string }> {
   const id = await resolveLink(token, ctx, db);
+  const result = await applyPatientAction(id, request, ctx, db);
+  return { token: request.action === 'reschedule' ? signFor(result, ctx) : token };
+}
+
+/**
+ * The patient's own change to an appointment, within the doctor's rules (deadline and number of
+ * reschedules): the same rules for the secure link and for the WhatsApp chatbot. The caller has
+ * already established that the appointment is the patient's (a signed link, or the WhatsApp
+ * number). Returns the appointment as it is now.
+ */
+export async function applyPatientAction(
+  id: string,
+  request: LinkAction,
+  ctx: BookingContext,
+  db: DbOrTx = getDb(),
+): Promise<Appointment> {
   const settings = await getSchedulingSettings(db);
   const actx = appointmentContext(ctx);
 
@@ -455,20 +471,18 @@ export async function applyLinkAction(
     switch (request.action) {
       case 'confirm':
         // Confirming twice is harmless: the second time changes nothing.
-        await setAppointmentStatus(id, 'confirmed', actx, db, {
+        return await setAppointmentStatus(id, 'confirmed', actx, db, {
           check: guard((p) => p.confirm, settings, ctx.now, ['already_confirmed']),
         });
-        return { token };
       case 'cancel':
-        await cancelAppointment(id, actx, db, {
+        return await cancelAppointment(id, actx, db, {
           check: guard((p) => p.cancel, settings, ctx.now),
         });
-        return { token };
       case 'reschedule': {
         const view = await loadLinkView(id, ctx, db, settings);
         if (view.permissions.reschedule) throw new BookingError(view.permissions.reschedule);
         const duration = (view.endsAt.getTime() - view.startsAt.getTime()) / 60_000;
-        const moved = await rescheduleAppointment(id, request.startsAt, actx, db, {
+        return await rescheduleAppointment(id, request.startsAt, actx, db, {
           byPatient: true,
           check: guard((p) => p.reschedule, settings, ctx.now),
           beforeWrite: (locked) =>
@@ -480,7 +494,6 @@ export async function applyLinkAction(
               { excludeAppointmentId: id, settings },
             ),
         });
-        return { token: signFor(moved, ctx) };
       }
     }
   } catch (error) {
