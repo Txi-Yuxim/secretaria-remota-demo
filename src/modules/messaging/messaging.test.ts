@@ -19,9 +19,9 @@ describe('demo messaging provider', () => {
     const provider = createMessagingProvider(
       {
         demoMode: true,
-        nodeEnv: 'production',
         messagingProvider: 'demo',
         devAllowedRecipients: [],
+        messagingAllowlistEnabled: true,
       },
       { demoOutbox: outbox, now },
     );
@@ -33,7 +33,12 @@ describe('demo messaging provider', () => {
   it('does not record the same idempotency key twice', async () => {
     const outbox = createInMemoryOutbox();
     const provider = createMessagingProvider(
-      { demoMode: true, nodeEnv: 'test', messagingProvider: 'demo', devAllowedRecipients: [] },
+      {
+        demoMode: true,
+        messagingProvider: 'demo',
+        devAllowedRecipients: [],
+        messagingAllowlistEnabled: true,
+      },
       { demoOutbox: outbox, now },
     );
     await provider.send(message);
@@ -46,9 +51,9 @@ describe('demo messaging provider', () => {
       createMessagingProvider(
         {
           demoMode: true,
-          nodeEnv: 'production',
           messagingProvider: 'whatsapp-cloud',
           devAllowedRecipients: [],
+          messagingAllowlistEnabled: false,
         },
         { demoOutbox: createInMemoryOutbox(), now },
       ),
@@ -85,5 +90,39 @@ describe('recipient allowlist', () => {
     await expect(withRecipientAllowlist(inner, []).send(message)).resolves.toMatchObject({
       status: 'blocked',
     });
+  });
+});
+
+describe('allowlist switch (explicit setting, never NODE_ENV)', () => {
+  function realProvider() {
+    const send = vi.fn(async () => ({ status: 'sent' as const, externalId: 'x' }));
+    return { send, build: () => ({ name: 'email' as const, send }) };
+  }
+  const base = { demoMode: false, messagingProvider: 'email' as const };
+
+  it('guards a real provider while the switch is on, even with NODE_ENV=production', async () => {
+    const previous = process.env.NODE_ENV;
+    (process.env as Record<string, string>).NODE_ENV = 'production';
+    try {
+      const fake = realProvider();
+      const provider = createMessagingProvider(
+        { ...base, devAllowedRecipients: ['+5500900000002'], messagingAllowlistEnabled: true },
+        { demoOutbox: createInMemoryOutbox(), now, realProvider: fake.build },
+      );
+      await expect(provider.send(message)).resolves.toMatchObject({ status: 'blocked' });
+      expect(fake.send).not.toHaveBeenCalled();
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = previous;
+    }
+  });
+
+  it('lets a real provider reach anyone only when the switch is explicitly off', async () => {
+    const fake = realProvider();
+    const provider = createMessagingProvider(
+      { ...base, devAllowedRecipients: [], messagingAllowlistEnabled: false },
+      { demoOutbox: createInMemoryOutbox(), now, realProvider: fake.build },
+    );
+    await expect(provider.send(message)).resolves.toMatchObject({ status: 'sent' });
+    expect(fake.send).toHaveBeenCalledOnce();
   });
 });

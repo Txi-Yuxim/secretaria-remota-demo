@@ -1,8 +1,8 @@
 import type { MessagingProvider } from './provider';
 
 /**
- * Outside production, real providers may only reach recipients in DEV_ALLOWED_RECIPIENTS
- * (CLAUDE.md rule 7). Anything else is blocked before it reaches the provider.
+ * While MESSAGING_ALLOWLIST_ENABLED is on (the default), real providers may only reach recipients
+ * in DEV_ALLOWED_RECIPIENTS (CLAUDE.md rule 7). Anything else is blocked before the provider.
  */
 export function withRecipientAllowlist(
   provider: MessagingProvider,

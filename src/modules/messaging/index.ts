@@ -6,6 +6,8 @@ import { createDemoMessagingProvider, type DemoOutbox } from './providers/demo';
 export interface MessagingDeps {
   demoOutbox: DemoOutbox;
   now: () => Date;
+  /** Builds a real provider; tests inject a fake one. */
+  realProvider?: (name: Exclude<MessagingProviderName, 'demo'>) => MessagingProvider;
 }
 
 /** Real providers arrive in M3 (e-mail, manual link) and M4 (WhatsApp Cloud API). */
@@ -13,9 +15,15 @@ function createRealProvider(name: Exclude<MessagingProviderName, 'demo'>): Messa
   throw new Error(`Messaging provider "${name}" is not implemented yet`);
 }
 
-/** Picks the provider from configuration. */
+/**
+ * Picks the provider from configuration. The recipient allowlist depends only on
+ * MESSAGING_ALLOWLIST_ENABLED, never on NODE_ENV (which is "production" in every build).
+ */
 export function createMessagingProvider(
-  config: Pick<AppConfig, 'demoMode' | 'nodeEnv' | 'messagingProvider' | 'devAllowedRecipients'>,
+  config: Pick<
+    AppConfig,
+    'demoMode' | 'messagingProvider' | 'devAllowedRecipients' | 'messagingAllowlistEnabled'
+  >,
   deps: MessagingDeps,
 ): MessagingProvider {
   if (config.demoMode && config.messagingProvider !== 'demo') {
@@ -24,10 +32,10 @@ export function createMessagingProvider(
   if (config.messagingProvider === 'demo') {
     return createDemoMessagingProvider(deps.demoOutbox, deps.now);
   }
-  const provider = createRealProvider(config.messagingProvider);
-  return config.nodeEnv === 'production'
-    ? provider
-    : withRecipientAllowlist(provider, config.devAllowedRecipients);
+  const provider = (deps.realProvider ?? createRealProvider)(config.messagingProvider);
+  return config.messagingAllowlistEnabled
+    ? withRecipientAllowlist(provider, config.devAllowedRecipients)
+    : provider;
 }
 
-export type { MessagingProvider, OutgoingMessage, SendResult } from './provider';
+export type { MessageChannel, MessagingProvider, OutgoingMessage, SendResult } from './provider';

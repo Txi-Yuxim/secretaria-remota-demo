@@ -97,6 +97,17 @@ describe('parseConfig', () => {
     });
     expect(config.devAllowedRecipients).toEqual(['+5500900000001', 'a@example.com']);
   });
+
+  it('keeps the recipient allowlist on unless MESSAGING_ALLOWLIST_ENABLED is "false"', () => {
+    expect(parseConfig(base).messagingAllowlistEnabled).toBe(true);
+    expect(parseConfig({ ...base, NODE_ENV: 'production' }).messagingAllowlistEnabled).toBe(true);
+    expect(
+      parseConfig({ ...base, MESSAGING_ALLOWLIST_ENABLED: 'false' }).messagingAllowlistEnabled,
+    ).toBe(false);
+    expect(problemsOf({ ...base, MESSAGING_ALLOWLIST_ENABLED: 'talvez' }).join()).toMatch(
+      /MESSAGING_ALLOWLIST_ENABLED/,
+    );
+  });
 });
 
 describe('demoModeFromEnv (banner, noindex)', () => {

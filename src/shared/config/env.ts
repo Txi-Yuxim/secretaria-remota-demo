@@ -60,6 +60,8 @@ const envSchema = z.object({
   CRON_SECRET: z.string().optional(),
   DEMO_RESET_SECRET: z.string().optional(),
   DEV_ALLOWED_RECIPIENTS: z.string().optional(),
+  // On unless explicitly "false": a missing or mistyped value can never open the gate.
+  MESSAGING_ALLOWLIST_ENABLED: z.stringbool().default(true),
   LOGIN_WINDOW_SECONDS: count(15 * 60),
   LOGIN_MAX_ATTEMPTS_PER_IP: count(30),
   LOGIN_MAX_FAILURES_PER_EMAIL_IP: count(5),
@@ -90,6 +92,11 @@ export interface AppConfig {
   cronSecret: string | undefined;
   demoResetSecret: string | undefined;
   devAllowedRecipients: string[];
+  /**
+   * Real providers may only reach DEV_ALLOWED_RECIPIENTS (CLAUDE.md rule 7). Explicit setting,
+   * on by default; production turns it off with MESSAGING_ALLOWLIST_ENABLED=false.
+   */
+  messagingAllowlistEnabled: boolean;
   loginLimits: LoginLimits;
   bookingPhoneLimit: BookingPhoneLimit;
   panelPageLimit: PanelPageLimit;
@@ -174,6 +181,7 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean),
+    messagingAllowlistEnabled: e.MESSAGING_ALLOWLIST_ENABLED,
     loginLimits: {
       windowSeconds: e.LOGIN_WINDOW_SECONDS,
       maxAttemptsPerIp: e.LOGIN_MAX_ATTEMPTS_PER_IP,
