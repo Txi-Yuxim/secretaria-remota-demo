@@ -13,10 +13,17 @@ import { createServiceType } from '@/modules/scheduling/availability';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
 import { getConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
+import { pgErrorCode } from '@/shared/db/errors';
 import { seedDemo } from '@/shared/demo/seed';
 import { createEventBus } from '@/shared/events/bus';
 import { waitlistEntries, waitlistOffers } from './schema';
-import { addToWaitlist, listWaitlist, removeFromWaitlist, respondToOffer } from './service';
+import {
+  addToWaitlist,
+  expireOffer,
+  listWaitlist,
+  removeFromWaitlist,
+  respondToOffer,
+} from './service';
 
 // Monday 2026-12-07, 09:00 in São Paulo. The seed opens Mon–Fri 08–12 and 14–18.
 const now = new Date('2026-12-07T12:00:00Z');
@@ -325,5 +332,150 @@ describe('waiting list', () => {
     await expect(respondToOffer(altered, 'accept', bookingCtx())).rejects.toMatchObject({
       code: 'link_invalid',
     });
+  });
+});
+
+describe('waiting list under concurrency', () => {
+  /** Resolves when some other connection of this database is waiting on a row lock. */
+  async function someoneWaitsOnALock(): Promise<void> {
+    for (let i = 0; i < 250; i++) {
+      const result = await getDb().execute(
+        sql`select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`,
+      );
+      if ((result.rows[0] as { n: number }).n > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('nobody waited on a lock');
+  }
+
+  /**
+   * Holds the entry's row lock, as "Tirar da lista" does first, lets `run` start and block, then
+   * tries to lock the offer without waiting, as "Tirar da lista" does next. With one lock order
+   * for everyone (entry, then offer), `run` waits on the entry without holding the offer, so the
+   * offer is free; with the opposite order the two would deadlock.
+   */
+  async function offerFreeWhileEntryHeld(
+    entryId: string,
+    offerId: string,
+    run: () => Promise<unknown>,
+  ) {
+    let offerLock: unknown = null;
+    let entryHeld!: () => void;
+    const held = new Promise<void>((resolve) => (entryHeld = resolve));
+    let goOn!: () => void;
+    const go = new Promise<void>((resolve) => (goOn = resolve));
+    const holder = getDb().transaction(async (tx) => {
+      await tx
+        .select({ id: waitlistEntries.id })
+        .from(waitlistEntries)
+        .where(eq(waitlistEntries.id, entryId))
+        .for('update');
+      entryHeld();
+      await go;
+      try {
+        await tx.transaction((sp) =>
+          sp.execute(sql`select id from waitlist_offers where id = ${offerId} for update nowait`),
+        );
+      } catch (error) {
+        offerLock = pgErrorCode(error) ?? error;
+      }
+    });
+    await held;
+    const running = run();
+    await someoneWaitsOnALock();
+    goOn();
+    await holder;
+    await running;
+    return offerLock;
+  }
+
+  async function pendingOfferOfFirst() {
+    await cancelAppointment(appointmentId, ctx);
+    await runDueJobs(now, { systemNow: now });
+    const [row] = await getDb()
+      .select({ entryId: waitlistEntries.id, offerId: waitlistOffers.id })
+      .from(waitlistOffers)
+      .innerJoin(waitlistEntries, eq(waitlistEntries.id, waitlistOffers.entryId))
+      .where(eq(waitlistEntries.patientId, patients.first));
+    return row!;
+  }
+
+  it('answering an offer locks the entry before the offer, like taking someone off the list', async () => {
+    const { entryId, offerId } = await pendingOfferOfFirst();
+    const token = await offerTokenFor('+5500900000002');
+    const offerLock = await offerFreeWhileEntryHeld(entryId, offerId, () =>
+      respondToOffer(token, 'decline', bookingCtx(minutes(5))),
+    );
+    expect(offerLock).toBeNull();
+    expect(await offersByPatient()).toEqual(['first:declined']);
+  });
+
+  it('an offer expiring locks the entry before the offer too', async () => {
+    const { entryId, offerId } = await pendingOfferOfFirst();
+    const offerLock = await offerFreeWhileEntryHeld(entryId, offerId, () =>
+      getDb().transaction((tx) => expireOffer(offerId, minutes(121), tx)),
+    );
+    expect(offerLock).toBeNull();
+    expect(await offersByPatient()).toEqual(['first:expired']);
+  });
+
+  it('taking off and answering at the same moment both finish, without a deadlock', async () => {
+    const { entryId } = await pendingOfferOfFirst();
+    const token = await offerTokenFor('+5500900000002');
+    const results = await Promise.allSettled([
+      removeFromWaitlist(entryId, { actor, now: minutes(5) }),
+      respondToOffer(token, 'accept', bookingCtx(minutes(5))),
+    ]);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        // Losing the race is fine (offer already closed); a deadlock is not.
+        expect(pgErrorCode(result.reason)).not.toBe('40P01');
+        expect(result.reason).toMatchObject({ code: 'offer_unavailable' });
+      }
+    }
+  });
+
+  it('the database refuses a second active entry for the same patient and type', async () => {
+    const [existing] = await getDb()
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.patientId, patients.first));
+    const error = await getDb()
+      .insert(waitlistEntries)
+      .values({
+        patientId: existing!.patientId,
+        serviceTypeId: existing!.serviceTypeId,
+        windowStart: existing!.windowStart,
+        windowEnd: existing!.windowEnd,
+      })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    expect(pgErrorCode(error)).toBe('23505');
+  });
+
+  it('two people adding the same patient at once create one entry', async () => {
+    const add = () =>
+      addToWaitlist(
+        {
+          patientId: patients.intruder,
+          serviceTypeId: typeId,
+          from: '2026-12-08',
+          to: '2026-12-11',
+        },
+        { actor, now },
+      );
+    const results = await Promise.allSettled([add(), add(), add(), add()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    for (const result of results.filter((r) => r.status === 'rejected')) {
+      expect((result as PromiseRejectedResult).reason).toMatchObject({ code: 'already_waiting' });
+    }
+    const rows = await getDb()
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.patientId, patients.intruder));
+    expect(rows).toHaveLength(1);
   });
 });

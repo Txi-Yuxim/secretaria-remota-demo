@@ -22,7 +22,7 @@ import {
 } from '@/modules/settings/scheduling-settings';
 import type { AppConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
-import { PG_FOREIGN_KEY_VIOLATION, pgErrorCode } from '@/shared/db/errors';
+import { PG_FOREIGN_KEY_VIOLATION, PG_UNIQUE_VIOLATION, pgErrorCode } from '@/shared/db/errors';
 import type { DbOrTx } from '@/shared/db/types';
 import { createDeferredBus, eventBus } from '@/shared/events/bus';
 import { cancelPendingJobs, enqueueJob } from '@/shared/jobs/queue';
@@ -33,6 +33,7 @@ import { enqueueSlotFreed, OFFER_EXPIRE_JOB, offerSubject } from './jobs';
 import {
   waitlistEntries,
   waitlistOffers,
+  type WaitlistEntry,
   type WaitlistOffer,
   type WaitlistOfferStatus,
   type WaitlistStatus,
@@ -136,6 +137,8 @@ export async function addToWaitlist(
       if (pgErrorCode(error) === PG_FOREIGN_KEY_VIOLATION) {
         throw new WaitlistError('patient_not_found');
       }
+      // Two adds at once: both passed the check above, the unique index let one through.
+      if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) throw new WaitlistError('already_waiting');
       throw error;
     });
 }
@@ -415,6 +418,33 @@ async function sendOffer(
 }
 
 /**
+ * Locks an offer's entry, then the offer itself. The waiting list's one lock order: an entry
+ * first, then its offers (as "Tirar da lista" does), so answering, expiring and taking someone
+ * off the list wait for each other instead of deadlocking. An offer never changes entry.
+ */
+async function lockOfferAndEntry(
+  offerId: string,
+  tx: DbOrTx,
+): Promise<{ offer: WaitlistOffer; entry: WaitlistEntry } | null> {
+  const [peek] = await tx
+    .select({ entryId: waitlistOffers.entryId })
+    .from(waitlistOffers)
+    .where(eq(waitlistOffers.id, offerId));
+  if (!peek) return null;
+  const [entry] = await tx
+    .select()
+    .from(waitlistEntries)
+    .where(eq(waitlistEntries.id, peek.entryId))
+    .for('update');
+  const [offer] = await tx
+    .select()
+    .from(waitlistOffers)
+    .where(eq(waitlistOffers.id, offerId))
+    .for('update');
+  return entry && offer ? { offer, entry } : null;
+}
+
+/**
  * Ends a pending offer. Unless it was accepted, the person goes back to waiting (keeping their
  * place) and the time is offered to the next one.
  */
@@ -441,12 +471,10 @@ async function closeOffer(
 
 /** Job `waitlist.offer_expire`: no answer in time. */
 export async function expireOffer(offerId: string, now: Date, tx: DbOrTx): Promise<void> {
-  const [offer] = await tx
-    .select()
-    .from(waitlistOffers)
-    .where(eq(waitlistOffers.id, offerId))
-    .for('update');
-  if (!offer || offer.status !== 'pending' || now < offer.expiresAt) return;
+  const locked = await lockOfferAndEntry(offerId, tx);
+  if (!locked) return;
+  const { offer } = locked;
+  if (offer.status !== 'pending' || now < offer.expiresAt) return;
   await closeOffer(offer, 'expired', now, tx);
   await recordAudit(
     {
@@ -537,12 +565,9 @@ export async function respondToOffer(
   };
 
   const outcome = await db.transaction(async (tx) => {
-    const [offer] = await tx
-      .select()
-      .from(waitlistOffers)
-      .where(eq(waitlistOffers.id, id))
-      .for('update');
-    if (!offer) throw new BookingError('link_invalid');
+    const locked = await lockOfferAndEntry(id, tx);
+    if (!locked) throw new BookingError('link_invalid');
+    const { offer, entry } = locked;
     if (offer.status === 'accepted' && offer.appointmentId && answer === 'accept') {
       return { kind: 'booked' as const, appointmentId: offer.appointmentId, endsAt: offer.endsAt };
     }
@@ -567,15 +592,6 @@ export async function respondToOffer(
       return { kind: 'declined' as const };
     }
 
-    const [entry] = await tx
-      .select({
-        patientId: waitlistEntries.patientId,
-        serviceTypeId: waitlistEntries.serviceTypeId,
-      })
-      .from(waitlistEntries)
-      .where(eq(waitlistEntries.id, offer.entryId))
-      .for('update');
-    if (!entry) throw new BookingError('link_invalid');
     const professionalId = await getProfessionalId(tx);
     if (professionalId !== offer.professionalId) throw new BookingError('offer_unavailable');
 

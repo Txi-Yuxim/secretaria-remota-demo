@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "waitlist_entries_active_idx" ON "waitlist_entries" USING btree ("patient_id","service_type_id") WHERE "waitlist_entries"."status" in ('waiting', 'offered');

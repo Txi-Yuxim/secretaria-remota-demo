@@ -36,6 +36,13 @@
       "when": 1796403849213,
       "tag": "0004_d3_jobs_messages_waitlist",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796408913056,
+      "tag": "0005_waitlist_active_entry_unique",
+      "breakpoints": true
     }
   ]
 }

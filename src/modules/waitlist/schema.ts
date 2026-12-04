@@ -35,6 +35,10 @@ export const waitlistEntries = pgTable(
   },
   (t) => [
     index('waitlist_entries_queue_idx').on(t.status, t.createdAt),
+    // One active entry per patient and service type, even when two people add it at once.
+    uniqueIndex('waitlist_entries_active_idx')
+      .on(t.patientId, t.serviceTypeId)
+      .where(sql`${t.status} in ('waiting', 'offered')`),
     check('waitlist_entries_window_check', sql`${t.windowStart} < ${t.windowEnd}`),
   ],
 );
