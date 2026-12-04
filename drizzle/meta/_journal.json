@@ -8,6 +8,20 @@
       "when": 1796330841217,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796343940836,
+      "tag": "0001_scheduling",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796343942200,
+      "tag": "0002_appointments_no_overlap",
+      "breakpoints": true
     }
   ]
 }
