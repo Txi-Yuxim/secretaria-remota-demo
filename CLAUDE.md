@@ -212,11 +212,17 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Textos aprovados pela médica: perguntas frequentes, mensagem de urgência, política de privacidade e termo de consentimento.
 - Quem recebe e responde os repasses (médica, secretária ou os dois).
 - Acordo escrito sobre manutenção, responsabilidade e LGPD entre desenvolvedor e médica.
-- Formato do CSV de importação da agenda atual. Será documentado em `docs/csv-import.md`.
+- Formato do CSV de importação da agenda atual: proposta documentada em `docs/csv-import.md` (D1). Ajustar quando a planilha real da médica chegar.
 - Decidido (D0): Node 26 LTS (suportado pela Vercel) em `.nvmrc`, `engines`, CI e Docker. TypeScript 6.0 e ESLint 9, porque `eslint-config-next` ainda não aceita TypeScript 7 nem ESLint 10. Postgres 19 na CI e no Docker, igual ao local.
 - Decidido (D0): senha com argon2id nativo do Node (sem dependência). Sessão guardada no banco (só o hash do token), cookie `HttpOnly`, `SameSite=Lax`, validade de 12 horas. Limites de login iguais em todos os modos: bloqueio por IP (todas as tentativas) e por par e-mail+IP (só falhas); por e-mail sozinho, só um atraso crescente antes de conferir a senha, nunca bloqueio da conta. Valores em `LOGIN_*` (padrão: janela de 15 min, 30 por IP, 5 falhas por par, atraso a partir de 10 falhas por e-mail, no máximo 5 s); a demonstração pode usar valores mais folgados.
 - Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC (segredo próprio, `RATE_LIMIT_SECRET`, diferente de `SESSION_SECRET`), sem IP nem e-mail em claro. Sem Redis.
 - Decidido (D0): enquanto o 2FA por TOTP não existir (M0), o app recusa subir com `DEMO_MODE=false`.
+- Decidido (D1): hoje há uma profissional, a médica (o usuário `owner` ativo mais antigo). Regras, bloqueios e consultas já guardam `professional_id`, para um segundo profissional caber sem migração de dados.
+- Decidido (D1): dupla marcação barrada por `EXCLUDE USING gist` (extensão `btree_gist`, que vem com o PostgreSQL e é "trusted") sobre `tstzrange(starts_at, ends_at, '[)')`, ignorando canceladas. Consultas encostadas (uma termina quando a outra começa) são permitidas.
+- Decidido (D1): fuso com a API `Temporal` nativa do Node 26 (sem dependência). Horários semanais em minutos locais de `America/Sao_Paulo`; bloqueios, extras e consultas em UTC.
+- Decidido (D1): regras da agenda na tabela `settings`, chave `scheduling`, validadas por Zod com padrão seguro. Valores provisórios até a médica decidir: antecedência mínima 2 h, máxima 60 dias, intervalo entre consultas 10 min, horários oferecidos a cada 30 min, cancelamento sem custo até 24 h antes, 2 remarcações pelo paciente.
+- Decidido (D1): no painel a equipe pode marcar encaixe fora dos horários livres (só a dupla marcação é barrada), mas nunca no passado. Remarcar volta a consulta para "agendada" (pede nova confirmação). Tipo de consulta não se apaga, só se desativa.
+- Decidido (D1): a importação por CSV só traz consultas futuras e reaproveita paciente com mesmo telefone **e** nome (famílias dividem número).
 - Decidido: com `DEMO_MODE=true`, só aceitar telefone com DDD 00 (`+5500` + 8 ou 9 dígitos) e e-mail em domínio reservado para exemplos (RFC 2606: `example.com`, `example.net`, `example.org` e `*.example`). `exemplo.com` não é reservado e não serve.
 - Decidido: os botões "Avançar o tempo" e "Restaurar demonstração" têm limite de requisições e um intervalo mínimo entre usos.
 - Decidido: nome público **Secretária Remota (DEMO)**, repositório `secretaria-remota-demo`. Usar esse nome na interface, no manifesto do PWA e no README. Nunca usar o nome nem os dados da médica.

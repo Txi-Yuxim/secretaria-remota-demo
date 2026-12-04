@@ -26,3 +26,5 @@ Requisitos: Node 26 (`.nvmrc`) e PostgreSQL com dois bancos, um de desenvolvimen
 | `npm run typecheck`  | checagem de tipos                               |
 | `npm run db:migrate` | aplica as migrações                             |
 | `npm run db:seed`    | cria os dados fictícios                         |
+
+Importação da agenda por planilha: formato em [`docs/csv-import.md`](docs/csv-import.md).
