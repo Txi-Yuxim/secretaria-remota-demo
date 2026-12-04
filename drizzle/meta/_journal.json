@@ -29,6 +29,13 @@
       "when": 1796388587105,
       "tag": "0003_public_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796403849213,
+      "tag": "0004_d3_jobs_messages_waitlist",
+      "breakpoints": true
     }
   ]
 }

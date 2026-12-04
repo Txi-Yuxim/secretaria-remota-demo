@@ -6,3 +6,6 @@ export * from '../rate-limit/schema';
 export * from '../../modules/patients/schema';
 export * from '../../modules/scheduling/schema';
 export * from '../../modules/settings/schema';
+export * from '../jobs/schema';
+export * from '../../modules/notifications/schema';
+export * from '../../modules/waitlist/schema';
