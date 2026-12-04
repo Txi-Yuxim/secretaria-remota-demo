@@ -19,7 +19,6 @@ import type {
   ServiceType,
 } from '@/modules/scheduling/schema';
 import { getSchedulingSettings } from '@/modules/settings/scheduling-settings';
-import { systemClock } from '@/shared/clock';
 import {
   formatDateTime,
   formatMinutes,
@@ -27,7 +26,7 @@ import {
   toLocalDate,
   weekdayName,
 } from '@/shared/time/zoned';
-import { PANEL_ROLES, param } from '../_lib/context';
+import { PANEL_ROLES, param, panelNow } from '../_lib/context';
 import { ActionForm } from '../_ui/action-form';
 import { CheckboxField, Hidden, SelectField, TextField } from '../_ui/fields';
 import { ui } from '../_ui/styles';
@@ -52,7 +51,7 @@ export default async function MyAgendaPage({ searchParams }: { searchParams: Sea
   const user = await requireUser(PANEL_ROLES);
   if (await panelPageLimited()) return <TooManyRequests />;
   const query = await searchParams;
-  const now = systemClock.now();
+  const now = await panelNow();
   const professionalId = await getProfessionalId();
   const [types, rules, exceptions, settings] = await Promise.all([
     listServiceTypes(),

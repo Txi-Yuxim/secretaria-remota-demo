@@ -22,7 +22,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export default async function BookingPage({ searchParams }: { searchParams: SearchParams }) {
   if (!(await publicPageAllowed())) return <TooManyRequests />;
   const params = await searchParams;
-  const ctx = bookingContext();
+  const ctx = await bookingContext();
   const consent = currentBookingConsent(ctx.config);
 
   if (!consent) {
@@ -94,7 +94,7 @@ async function DayAndTime({
   settings: Awaited<ReturnType<typeof getSchedulingSettings>>;
   consent: { version: string; text: string };
 }) {
-  const ctx = bookingContext();
+  const ctx = await bookingContext();
   const range = visibleDays(requestedFrom, ctx.now, settings);
   const byDay = await freeSlotsByDay(
     { serviceType: { id: typeId, durationMinutes }, from: range.from, to: range.to, settings },

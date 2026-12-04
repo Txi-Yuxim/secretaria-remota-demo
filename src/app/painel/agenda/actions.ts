@@ -93,7 +93,7 @@ export async function createAppointmentAction(
         modality: modalityFrom(fields.modality),
         source: 'panel',
       },
-      appointmentContext(user),
+      await appointmentContext(user),
     );
     id = created.id;
   } catch (error) {
@@ -125,7 +125,7 @@ export async function rescheduleAppointmentAction(
   const startsAt = startFrom(fields);
   if (typeof startsAt === 'string') return { error: startsAt };
   try {
-    await rescheduleAppointment(id, startsAt, appointmentContext(user));
+    await rescheduleAppointment(id, startsAt, await appointmentContext(user));
   } catch (error) {
     return failure(error);
   }
@@ -144,7 +144,7 @@ export async function updateAppointmentAction(
   const modality = modalityFrom(fields.modality);
   if (!id || !serviceTypeId || !modality) return { error: 'Preencha tipo e modalidade.' };
   try {
-    await updateAppointment(id, { serviceTypeId, modality }, appointmentContext(user));
+    await updateAppointment(id, { serviceTypeId, modality }, await appointmentContext(user));
   } catch (error) {
     return failure(error);
   }
@@ -161,7 +161,7 @@ export async function cancelAppointmentAction(
   const id = uuidOrNull(formData.get('id'));
   if (!id) return { error: APPOINTMENT_ERROR_MESSAGES.not_found };
   try {
-    await cancelAppointment(id, appointmentContext(user));
+    await cancelAppointment(id, await appointmentContext(user));
   } catch (error) {
     return failure(error);
   }
@@ -182,7 +182,7 @@ export async function setAppointmentStatusAction(
     return { error: 'Situação inválida.' };
   }
   try {
-    await setAppointmentStatus(id, status, appointmentContext(user));
+    await setAppointmentStatus(id, status, await appointmentContext(user));
   } catch (error) {
     return failure(error);
   }

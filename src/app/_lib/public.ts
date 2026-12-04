@@ -8,11 +8,14 @@ import {
 } from '@/modules/booking/service';
 import { getConfig } from '@/shared/config/env';
 import { systemClock } from '@/shared/clock';
+import { appNow } from '@/shared/demo/clock';
 import { clientIpFrom } from '@/shared/http/request';
 import { hitRateLimit } from '@/shared/rate-limit/policies';
 
-export function bookingContext(): BookingContext {
-  return { now: systemClock.now(), config: getConfig() };
+/** Business time (the simulated clock in the demo); request limits keep real time. */
+export async function bookingContext(): Promise<BookingContext> {
+  const config = getConfig();
+  return { now: await appNow(config), config };
 }
 
 /** Per-IP limit for public page views (CLAUDE.md, section 7). False: show the "wait" notice. */
@@ -29,7 +32,7 @@ export function param(value: string | string[] | undefined): string {
 /** The view behind an appointment link, or the message to show instead. */
 export async function loadLink(token: string): Promise<LinkView | string> {
   try {
-    return await getLinkView(token, bookingContext());
+    return await getLinkView(token, await bookingContext());
   } catch (error) {
     if (error instanceof BookingError) return BOOKING_ERROR_MESSAGES[error.code];
     throw error;

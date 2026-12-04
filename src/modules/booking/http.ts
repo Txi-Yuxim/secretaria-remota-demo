@@ -1,5 +1,5 @@
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
+import { appNow } from '@/shared/demo/clock';
 import {
   clientIpFrom,
   isSameOriginRequest,
@@ -83,8 +83,9 @@ export async function publicPost(
   if (!isSameOriginRequest(request.headers, config.appBaseUrl)) {
     return errorResponse(403, 'forbidden_origin', REQUEST_ERRORS[403]);
   }
-  const now = systemClock.now();
-  const limit = await hitRateLimit(scope, clientIpFrom(request.headers), now, config);
+  // Request limits count in real time; the agenda runs on business time (simulated in the demo).
+  const systemNow = new Date();
+  const limit = await hitRateLimit(scope, clientIpFrom(request.headers), systemNow, config);
   if (!limit.allowed) {
     return jsonResponse(
       429,
@@ -100,6 +101,7 @@ export async function publicPost(
   if (!body.ok) return errorResponse(body.status, 'bad_request', REQUEST_ERRORS[body.status]);
 
   try {
+    const now = await appNow(config, undefined, systemNow);
     return await handler(body.value, { now, config });
   } catch (error) {
     if (error instanceof BookingError) {

@@ -44,7 +44,7 @@ export default async function ReschedulePage({ params, searchParams }: Props) {
     );
   }
 
-  const ctx = bookingContext();
+  const ctx = await bookingContext();
   const settings = await getSchedulingSettings();
   const range = visibleDays(param(query.de) || null, ctx.now, settings);
   const byDay = await freeSlotsByDay(

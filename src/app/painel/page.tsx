@@ -2,9 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireUser } from '@/modules/auth/next';
 import { listAppointments } from '@/modules/scheduling/appointments';
-import { systemClock } from '@/shared/clock';
 import { formatLongDate, localDaysRange, toLocalDate } from '@/shared/time/zoned';
-import { actorOf, PANEL_ROLES } from './_lib/context';
+import { actorOf, PANEL_ROLES, panelNow } from './_lib/context';
 import { AppointmentCard } from './_ui/appointment-card';
 import { ui } from './_ui/styles';
 import { TooManyRequests } from '@/app/_ui/public-notices';
@@ -16,7 +15,7 @@ export const metadata: Metadata = { title: 'Painel' };
 export default async function PanelPage() {
   const user = await requireUser(PANEL_ROLES);
   if (await panelPageLimited()) return <TooManyRequests />;
-  const today = toLocalDate(systemClock.now());
+  const today = toLocalDate(await panelNow());
   const items = await listAppointments(localDaysRange(today, today), { actor: actorOf(user) });
   const active = items.filter((item) => item.status !== 'cancelled');
 

@@ -5,9 +5,8 @@ import { requireUser } from '@/modules/auth/next';
 import { getPatient } from '@/modules/patients/service';
 import { listPatientAppointments } from '@/modules/scheduling/appointments';
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
 import { formatLongDate, toLocalDate } from '@/shared/time/zoned';
-import { PANEL_ROLES, patientContext, uuidOrNull } from '../../_lib/context';
+import { PANEL_ROLES, patientContext, uuidOrNull, panelNow } from '../../_lib/context';
 import { ActionForm } from '../../_ui/action-form';
 import { AppointmentCard } from '../../_ui/appointment-card';
 import { Hidden } from '../../_ui/fields';
@@ -26,7 +25,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   // Audited as a read of patient data.
   const patient = id ? await getPatient(id, patientContext(user)) : null;
   if (!patient) notFound();
-  const upcoming = await listPatientAppointments(patient.id, systemClock.now());
+  const upcoming = await listPatientAppointments(patient.id, await panelNow());
 
   return (
     <main className="flex flex-col gap-6 px-4 py-6">

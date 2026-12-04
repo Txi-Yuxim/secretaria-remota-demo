@@ -4,7 +4,7 @@ import type { UserRole } from '@/modules/auth/schema';
 import type { SessionUser } from '@/modules/auth/service';
 import type { AppointmentContext } from '@/modules/scheduling/appointments';
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
+import { appNow } from '@/shared/demo/clock';
 
 /** The doctor and the secretary both run the agenda and the patients (CLAUDE.md, section 2). */
 export const PANEL_ROLES: readonly UserRole[] = ['owner', 'staff'];
@@ -19,8 +19,14 @@ export function actorOf(user: SessionUser): AuditActor {
   return { type: 'user', userId: user.id };
 }
 
-export function appointmentContext(user: SessionUser): AppointmentContext {
-  return { actor: actorOf(user), now: systemClock.now(), config: getConfig() };
+/** Business time: real time, or the simulated clock in the demo. */
+export function panelNow(): Promise<Date> {
+  return appNow(getConfig());
+}
+
+export async function appointmentContext(user: SessionUser): Promise<AppointmentContext> {
+  const config = getConfig();
+  return { actor: actorOf(user), now: await appNow(config), config };
 }
 
 export function patientContext(user: SessionUser) {

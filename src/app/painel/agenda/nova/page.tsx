@@ -5,9 +5,8 @@ import { getPatient } from '@/modules/patients/service';
 import { MODALITY_LABELS } from '@/modules/scheduling/availability-input';
 import { findFreeSlots, listServiceTypes } from '@/modules/scheduling/availability';
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
 import { formatLongDate, isLocalDate, toLocalDate } from '@/shared/time/zoned';
-import { PANEL_ROLES, param, patientContext, uuidOrNull } from '../../_lib/context';
+import { PANEL_ROLES, param, patientContext, uuidOrNull, panelNow } from '../../_lib/context';
 import { ActionForm } from '../../_ui/action-form';
 import { Hidden, SelectField } from '../../_ui/fields';
 import { SlotPicker } from '../../_ui/slot-picker';
@@ -25,7 +24,7 @@ export default async function NewAppointmentPage({ searchParams }: { searchParam
   const user = await requireUser(PANEL_ROLES);
   if (await panelPageLimited()) return <TooManyRequests />;
   const params = await searchParams;
-  const now = systemClock.now();
+  const now = await panelNow();
   const date = isLocalDate(param(params.data)) ? param(params.data) : toLocalDate(now);
   const types = await listServiceTypes({ activeOnly: true });
 

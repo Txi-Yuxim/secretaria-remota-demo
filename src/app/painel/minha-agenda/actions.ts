@@ -166,7 +166,7 @@ export async function resolveBlockConflictsAction(
   }
   let result: { kept: number; cancelled: number };
   try {
-    result = await resolveBlockConflicts(blockId, decisions, appointmentContext(user));
+    result = await resolveBlockConflicts(blockId, decisions, await appointmentContext(user));
   } catch (error) {
     if (error instanceof BlockConflictError) return { error: BLOCK_CONFLICT_MESSAGES[error.code] };
     throw error;

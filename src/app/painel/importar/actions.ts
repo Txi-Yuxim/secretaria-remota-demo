@@ -38,7 +38,7 @@ export async function previewImportAction(
   if (await panelActionLimited()) return RATE_LIMITED;
   const csv = csvFrom(formData);
   if (typeof csv !== 'string') return csv;
-  return { csv, preview: await previewImport(csv, appointmentContext(user)) };
+  return { csv, preview: await previewImport(csv, await appointmentContext(user)) };
 }
 
 /** Step 2: imports the lines that are still valid; everything is checked again. */
@@ -50,5 +50,5 @@ export async function commitImportAction(
   if (await panelActionLimited()) return RATE_LIMITED;
   const csv = csvFrom(formData);
   if (typeof csv !== 'string') return csv;
-  return { result: await commitImport(csv, appointmentContext(user)) };
+  return { result: await commitImport(csv, await appointmentContext(user)) };
 }

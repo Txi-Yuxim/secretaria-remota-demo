@@ -7,7 +7,6 @@ import { getAppointment } from '@/modules/scheduling/appointments';
 import { MODALITY_LABELS } from '@/modules/scheduling/availability-input';
 import { findFreeSlots, getServiceType, listServiceTypes } from '@/modules/scheduling/availability';
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
 import {
   formatDateTime,
   formatLongDate,
@@ -15,7 +14,7 @@ import {
   isLocalDate,
   toLocalDate,
 } from '@/shared/time/zoned';
-import { actorOf, PANEL_ROLES, param, uuidOrNull } from '../../_lib/context';
+import { actorOf, PANEL_ROLES, param, uuidOrNull, panelNow } from '../../_lib/context';
 import { ActionForm } from '../../_ui/action-form';
 import { StatusBadge } from '../../_ui/appointment-card';
 import { Hidden, SelectField } from '../../_ui/fields';
@@ -54,7 +53,7 @@ export default async function AppointmentPage({ params, searchParams }: Props) {
     : null;
   if (!item) notFound();
 
-  const now = systemClock.now();
+  const now = await panelNow();
   const open = item.status === 'scheduled' || item.status === 'confirmed';
   const started = item.startsAt <= now;
   const day = toLocalDate(item.startsAt);

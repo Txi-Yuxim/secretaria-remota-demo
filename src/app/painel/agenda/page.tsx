@@ -9,7 +9,6 @@ import {
   listServiceTypes,
 } from '@/modules/scheduling/availability';
 import { getConfig } from '@/shared/config/env';
-import { systemClock } from '@/shared/clock';
 import {
   addDays,
   formatDateTime,
@@ -23,7 +22,7 @@ import {
   weekdayOf,
   weekdayShort,
 } from '@/shared/time/zoned';
-import { actorOf, PANEL_ROLES, param, uuidOrNull } from '../_lib/context';
+import { actorOf, PANEL_ROLES, param, uuidOrNull, panelNow } from '../_lib/context';
 import { AppointmentCard } from '../_ui/appointment-card';
 import { ui } from '../_ui/styles';
 import { TooManyRequests } from '@/app/_ui/public-notices';
@@ -37,7 +36,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: Searc
   const user = await requireUser(PANEL_ROLES);
   if (await panelPageLimited()) return <TooManyRequests />;
   const params = await searchParams;
-  const now = systemClock.now();
+  const now = await panelNow();
   const today = toLocalDate(now);
   const date = isLocalDate(param(params.data)) ? param(params.data) : today;
   const week = param(params.visao) === 'semana';
