@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { users } from '@/modules/auth/schema';
 import { currentBookingConsent, recordConsent } from '@/modules/patients/consent';
-import { findPatientByPhoneAndName } from '@/modules/patients/service';
 import {
   validatePatientInput,
   type FieldErrors,
@@ -293,10 +292,11 @@ export async function bookAppointment(
   const deferred = createDeferredBus(ctx.events ?? eventBus);
   const appointment = await db
     .transaction(async (tx) => {
-      const known = await findPatientByPhoneAndName(patient.value.phone, patient.value.name, tx);
       const created = await createAppointment(
         {
-          patient: known ? { id: known.id } : { create: patient.value },
+          // Looked up with the agenda locked: two simultaneous bookings of the same new patient
+          // end with one registration.
+          patient: { reuseOrCreate: patient.value },
           serviceTypeId: type.id,
           startsAt,
           source: 'public',

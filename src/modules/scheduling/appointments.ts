@@ -3,7 +3,7 @@ import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
 import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { createMeetingLinkProvider } from '@/modules/calendar-sync';
 import { patients } from '@/modules/patients/schema';
-import { createPatient } from '@/modules/patients/service';
+import { createPatient, findPatientByPhoneAndName } from '@/modules/patients/service';
 import type { PatientInput } from '@/modules/patients/validation';
 import type { AppConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
@@ -145,8 +145,13 @@ async function lockOpenAppointment(id: string, tx: DbOrTx): Promise<Appointment>
 }
 
 export interface CreateAppointmentInput {
-  /** An existing patient, or a new one created in the same transaction as the booking. */
-  patient: { id: string } | { create: PatientInput };
+  /**
+   * An existing patient, a new one created in the same transaction as the booking, or
+   * `reuseOrCreate`: the patient with the same phone and name if there is one, else a new one.
+   * That lookup runs with the agenda locked, so two simultaneous bookings of the same new
+   * patient end with a single registration.
+   */
+  patient: { id: string } | { create: PatientInput } | { reuseOrCreate: PatientInput };
   serviceTypeId: string;
   startsAt: Date;
   /** Defaults to the service type's duration (the CSV import may give its own). */
@@ -154,6 +159,27 @@ export interface CreateAppointmentInput {
   /** Defaults to the service type's modality. */
   modality?: Modality;
   source: AppointmentSource;
+}
+
+/** The patient of a new appointment. Call it with the agenda locked (see `reuseOrCreate`). */
+async function resolvePatient(
+  input: CreateAppointmentInput,
+  ctx: AppointmentContext,
+  tx: DbOrTx,
+): Promise<string> {
+  const { patient } = input;
+  if ('id' in patient) return patient.id;
+  const data = 'create' in patient ? patient.create : patient.reuseOrCreate;
+  if ('reuseOrCreate' in patient) {
+    const known = await findPatientByPhoneAndName(data.phone, data.name, tx);
+    if (known) return known.id;
+  }
+  const created = await createPatient(
+    data,
+    { actor: ctx.actor, config: ctx.config, via: input.source },
+    tx,
+  );
+  return created.id;
 }
 
 /**
@@ -178,16 +204,7 @@ export async function createAppointment(
       await lockProfessionalAgenda(professionalId, tx);
       await options.beforeWrite?.(tx);
 
-      const patientId =
-        'id' in input.patient
-          ? input.patient.id
-          : (
-              await createPatient(
-                input.patient.create,
-                { actor: ctx.actor, config: ctx.config, via: input.source },
-                tx,
-              )
-            ).id;
+      const patientId = await resolvePatient(input, ctx, tx);
       const id = randomUUID();
       const modality = input.modality ?? type.modality;
       const duration = input.durationMinutes ?? type.durationMinutes;

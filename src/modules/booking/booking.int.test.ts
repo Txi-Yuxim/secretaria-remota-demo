@@ -1,10 +1,11 @@
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { DEMO_BOOKING_CONSENT } from '@/modules/patients/consent';
 import { consents, patients } from '@/modules/patients/schema';
 import { DEMO_PHONE_ERROR, DEMO_EMAIL_ERROR } from '@/modules/patients/validation';
-import { rescheduleAppointment } from '@/modules/scheduling/appointments';
+import { lockProfessionalAgenda, rescheduleAppointment } from '@/modules/scheduling/appointments';
+import { getProfessionalId } from '@/modules/scheduling/availability';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
 import { saveSchedulingSettings } from '@/modules/settings/scheduling-settings';
 import { getDb } from '@/shared/db/client';
@@ -264,6 +265,34 @@ describe('online booking', () => {
     expect(await rows()).toEqual({ patients: 1, appointments: 2, consents: 2 });
     const [patient] = await getDb().select().from(patients);
     expect(patient).toMatchObject({ name: 'Helena Exemplo', email: 'helena@example.com' });
+  });
+
+  it('two simultaneous bookings of the same new patient end with one registration', async () => {
+    // Hold the agenda lock, let both bookings queue behind it, then let them go: whatever each
+    // looked up before the lock, only what it looks up after the lock can see the other one.
+    const professionalId = await getProfessionalId();
+    const waitingForLock = async () => {
+      const result = await getDb().execute<{ n: number }>(
+        sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+      );
+      return result.rows[0]!.n;
+    };
+    const bookings = await getDb().transaction(async (tx) => {
+      await lockProfessionalAgenda(professionalId, tx);
+      const started = Promise.all([
+        bookAppointment(request(), ctxAt()),
+        bookAppointment(request({ startsAt: tuesday14, name: 'helena exemplo' }), ctxAt()),
+      ]);
+      for (let i = 0; (await waitingForLock()) < 2; i++) {
+        if (i > 200) throw new Error('the bookings never reached the agenda lock');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return { started };
+    });
+    expect(await bookings.started).toHaveLength(2);
+    expect(await rows()).toEqual({ patients: 1, appointments: 2, consents: 2 });
+    const owners = await getDb().select({ id: appointments.patientId }).from(appointments);
+    expect(new Set(owners.map((o) => o.id)).size).toBe(1);
   });
 
   it('a different name on the same phone is a different patient (families share numbers)', async () => {
