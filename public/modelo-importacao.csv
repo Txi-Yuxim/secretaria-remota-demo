@@ -1,0 +1,4 @@
+data;hora;paciente;telefone;email;tipo;duracao;modalidade
+15/01/2027;09:00;Ana Exemplo;+55 00 90000-0001;ana@example.com;Consulta;;presencial
+15/01/2027;10:00;Bruno Exemplo;(00) 90000-0002;;Consulta online;;online
+16/01/2027;14:30;Carla Exemplo;+55 00 90000-0003;;Consulta;60;
