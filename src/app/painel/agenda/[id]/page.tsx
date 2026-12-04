@@ -27,6 +27,8 @@ import {
   setAppointmentStatusAction,
   updateAppointmentAction,
 } from '../actions';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Consulta' };
 
@@ -44,9 +46,12 @@ type Props = {
 
 export default async function AppointmentPage({ params, searchParams }: Props) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const id = uuidOrNull((await params).id);
   const query = await searchParams;
-  const item = id ? await getAppointment(id, { actor: actorOf(user) }) : null;
+  const item = id
+    ? await getAppointment(id, { actor: actorOf(user), demoMode: getConfig().demoMode })
+    : null;
   if (!item) notFound();
 
   const now = systemClock.now();

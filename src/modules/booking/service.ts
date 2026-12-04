@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { recordAudit, type AuditActor } from '@/modules/audit/audit';
+import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { users } from '@/modules/auth/schema';
 import { currentBookingConsent, recordConsent } from '@/modules/patients/consent';
 import { findPatientByPhoneAndName } from '@/modules/patients/service';
@@ -392,14 +392,17 @@ async function loadLinkView(
   };
 }
 
-/** The appointment behind a link. Audited: it is a read of a patient's appointment. */
+/**
+ * The appointment behind a link. Audited: it is a read of a patient's appointment (in the demo,
+ * a repeated view within a few minutes is not written again).
+ */
 export async function getLinkView(
   token: string,
   ctx: BookingContext,
   db: DbOrTx = getDb(),
 ): Promise<LinkView> {
   const view = await loadLinkView(await resolveLink(token, ctx, db), ctx, db);
-  await recordAudit(
+  await recordViewAudit(
     {
       actor: PUBLIC,
       action: 'appointment.link_viewed',
@@ -407,6 +410,7 @@ export async function getLinkView(
       entityId: view.appointmentId,
       at: ctx.now,
     },
+    { demoMode: ctx.config.demoMode },
     db,
   );
   return view;

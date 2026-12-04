@@ -137,6 +137,28 @@ describe('booking phone limit config', () => {
   });
 });
 
+describe('panel page limit config', () => {
+  it('defaults to 300 panel page views per IP every 5 minutes', () => {
+    expect(parseConfig(base).panelPageLimit).toEqual({ maxPerIp: 300, windowSeconds: 300 });
+  });
+
+  it('reads other values from the environment', () => {
+    const config = parseConfig({
+      ...base,
+      PANEL_PAGE_MAX_PER_IP: '60',
+      PANEL_PAGE_WINDOW_SECONDS: '120',
+    });
+    expect(config.panelPageLimit).toEqual({ maxPerIp: 60, windowSeconds: 120 });
+  });
+
+  it.each([
+    ['PANEL_PAGE_MAX_PER_IP', '0'],
+    ['PANEL_PAGE_WINDOW_SECONDS', 'abc'],
+  ])('refuses %s=%j', (name, value) => {
+    expect(problemsOf({ ...base, [name]: value })).toEqual([expect.stringContaining(name)]);
+  });
+});
+
 describe('login limits config', () => {
   it('has safe defaults', () => {
     expect(parseConfig(base).loginLimits).toEqual({

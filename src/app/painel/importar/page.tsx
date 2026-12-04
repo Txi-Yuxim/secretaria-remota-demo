@@ -4,11 +4,14 @@ import { getConfig } from '@/shared/config/env';
 import { PANEL_ROLES } from '../_lib/context';
 import { ui } from '../_ui/styles';
 import { ImportForm } from './import-form';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Importar agenda' };
 
 export default async function ImportPage() {
   await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   return (
     <main className="flex flex-col gap-4 px-4 py-6">
       <h1 className={ui.h1}>Importar agenda (CSV)</h1>

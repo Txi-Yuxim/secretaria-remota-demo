@@ -38,6 +38,8 @@ import {
   saveRuleAction,
   saveServiceTypeAction,
 } from './actions';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Minha agenda' };
 
@@ -48,6 +50,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function MyAgendaPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const query = await searchParams;
   const now = systemClock.now();
   const professionalId = await getProfessionalId();

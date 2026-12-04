@@ -10,11 +10,14 @@ import { ActionForm } from '../../../_ui/action-form';
 import { Hidden } from '../../../_ui/fields';
 import { ui } from '../../../_ui/styles';
 import { resolveBlockConflictsAction } from '../../actions';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../../../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Consultas no bloqueio' };
 
 export default async function BlockConflictsPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const id = uuidOrNull((await params).id);
   const block = id ? await getBlock(id) : null;
   if (!block) notFound();

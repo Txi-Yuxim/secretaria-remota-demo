@@ -14,11 +14,14 @@ import { Hidden } from '../../_ui/fields';
 import { ui } from '../../_ui/styles';
 import { updatePatientAction } from '../actions';
 import { PatientFields } from '../_patient-fields';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Paciente' };
 
 export default async function PatientPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const id = uuidOrNull((await params).id);
   // Audited as a read of patient data.
   const patient = id ? await getPatient(id, patientContext(user)) : null;

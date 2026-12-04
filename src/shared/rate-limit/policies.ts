@@ -26,6 +26,21 @@ export const RATE_LIMITS = {
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;
 
+/**
+ * Panel page views (GET), per IP. Configurable (`PANEL_PAGE_*`), unlike the fixed limits above,
+ * because how many views a busy practice needs is only known in use. Its own key scope.
+ */
+export async function hitPanelPageLimit(
+  ip: string,
+  now: Date,
+  config: Pick<AppConfig, 'rateLimitSecret' | 'panelPageLimit'>,
+  db: DbOrTx = getDb(),
+): Promise<RateLimitResult> {
+  const key = rateLimitKey('ip:panelPage', ip, config.rateLimitSecret);
+  const { maxPerIp, windowSeconds } = config.panelPageLimit;
+  return consumeRateLimit(key, { limit: maxPerIp, windowSeconds }, now, db);
+}
+
 /** Counts one request of `scope` from `ip` and says whether it is allowed. */
 export async function hitRateLimit(
   scope: RateLimitScope,

@@ -14,6 +14,8 @@ import { SlotPicker } from '../../_ui/slot-picker';
 import { ui } from '../../_ui/styles';
 import { createAppointmentAction } from '../actions';
 import { PatientPicker } from './patient-picker';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Nova consulta' };
 
@@ -21,6 +23,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function NewAppointmentPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const params = await searchParams;
   const now = systemClock.now();
   const date = isLocalDate(param(params.data)) ? param(params.data) : toLocalDate(now);

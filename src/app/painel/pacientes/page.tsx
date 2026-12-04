@@ -5,6 +5,8 @@ import { formatPhone } from '@/modules/patients/format';
 import { PATIENT_SEARCH_LIMIT, searchPatients } from '@/modules/patients/service';
 import { actorOf, PANEL_ROLES, param } from '../_lib/context';
 import { ui } from '../_ui/styles';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Pacientes' };
 
@@ -12,6 +14,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function PatientsPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const query = param((await searchParams).busca).slice(0, 100);
   const found = await searchPatients(query, { actor: actorOf(user) });
 

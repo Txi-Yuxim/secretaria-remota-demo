@@ -51,6 +51,25 @@ describe('panel auth guard', () => {
     expect(readFileSync(file, 'utf8')).toMatch(/\bawait requireUser\(/);
   });
 
+  const pageComponents = pages
+    .filter((file) => /page\.tsx$/.test(file))
+    .map((file) => relative(process.cwd(), file));
+
+  it.each(pageComponents)(
+    '%s calls requireUser, then the page-view limit, before anything else',
+    (file) => {
+      const source = readFileSync(file, 'utf8');
+      const start = source.search(/export default async function \w+/);
+      expect(start, 'the page is an async default export').toBeGreaterThanOrEqual(0);
+      const body = source.slice(start);
+      // The body starts at the first brace that ends a line (parameter types contain braces).
+      const firstStatements = body.slice(body.search(/\{\r?\n/) + 1).trim();
+      expect(firstStatements).toMatch(
+        /^(const user = )?await requireUser\((PANEL_ROLES|OWNER_ROLES)\);\s+if \(await panelPageLimited\(\)\) return /,
+      );
+    },
+  );
+
   it.each(
     actions.filter((a) => !PUBLIC_ACTIONS.has(a.name)).map((a) => [`${a.file} ${a.name}`, a]),
   )('%s calls requireUser, then the shared rate limit, before anything else', (_label, action) => {

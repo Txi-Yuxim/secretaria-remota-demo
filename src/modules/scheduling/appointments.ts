@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
-import { recordAudit, type AuditActor } from '@/modules/audit/audit';
+import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { createMeetingLinkProvider } from '@/modules/calendar-sync';
 import { patients } from '@/modules/patients/schema';
 import { createPatient } from '@/modules/patients/service';
@@ -465,9 +465,10 @@ export async function listAppointments(
   return rows;
 }
 
+/** One appointment with its patient's name: audited (in the demo, repeated views are skipped). */
 export async function getAppointment(
   id: string,
-  ctx: { actor: AuditActor },
+  ctx: { actor: AuditActor; demoMode: boolean },
   db: DbOrTx = getDb(),
 ): Promise<AppointmentListItem | null> {
   const [row] = await db
@@ -477,7 +478,7 @@ export async function getAppointment(
     .innerJoin(serviceTypes, eq(serviceTypes.id, appointments.serviceTypeId))
     .where(eq(appointments.id, id));
   if (!row) return null;
-  await recordAudit(
+  await recordViewAudit(
     {
       actor: ctx.actor,
       action: 'appointment.read',
@@ -485,6 +486,7 @@ export async function getAppointment(
       entityId: id,
       metadata: { patientId: row.patientId },
     },
+    { demoMode: ctx.demoMode },
     db,
   );
   return row;

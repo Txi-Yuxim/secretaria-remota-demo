@@ -30,6 +30,12 @@ export interface LoginLimits {
   maxSlowdownMs: number;
 }
 
+/** Panel page views per IP (the demo opens the panel to anyone through the quick login). */
+export interface PanelPageLimit {
+  maxPerIp: number;
+  windowSeconds: number;
+}
+
 /** Online bookings per phone number, on top of the per-IP limit. */
 export interface BookingPhoneLimit {
   /** Successful online bookings one phone may make inside the window. */
@@ -61,6 +67,8 @@ const envSchema = z.object({
   LOGIN_MAX_SLOWDOWN_MS: z.coerce.number().int().min(0).max(8000).default(5000),
   BOOKING_MAX_PER_PHONE: count(3),
   BOOKING_PHONE_WINDOW_SECONDS: count(24 * 60 * 60),
+  PANEL_PAGE_MAX_PER_IP: count(300),
+  PANEL_PAGE_WINDOW_SECONDS: count(5 * 60),
 });
 
 export interface AppConfig {
@@ -84,6 +92,7 @@ export interface AppConfig {
   devAllowedRecipients: string[];
   loginLimits: LoginLimits;
   bookingPhoneLimit: BookingPhoneLimit;
+  panelPageLimit: PanelPageLimit;
 }
 
 export class ConfigError extends Error {
@@ -175,6 +184,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     bookingPhoneLimit: {
       maxBookings: e.BOOKING_MAX_PER_PHONE,
       windowSeconds: e.BOOKING_PHONE_WINDOW_SECONDS,
+    },
+    panelPageLimit: {
+      maxPerIp: e.PANEL_PAGE_MAX_PER_IP,
+      windowSeconds: e.PANEL_PAGE_WINDOW_SECONDS,
     },
   };
 }

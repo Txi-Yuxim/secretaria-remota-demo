@@ -1,7 +1,7 @@
 import { getClientIp } from '@/modules/auth/next';
 import { getConfig } from '@/shared/config/env';
 import { systemClock } from '@/shared/clock';
-import { hitRateLimit } from '@/shared/rate-limit/policies';
+import { hitPanelPageLimit, hitRateLimit } from '@/shared/rate-limit/policies';
 
 /**
  * Shared limit for every panel server action. In the demo the panel is open to anyone through
@@ -16,6 +16,15 @@ export async function panelActionLimited(): Promise<boolean> {
     systemClock.now(),
     getConfig(),
   );
+  return !result.allowed;
+}
+
+/**
+ * Limit for panel page views (GET), per IP, configurable by `PANEL_PAGE_*`. Each page calls it
+ * right after `requireUser`, before reading anything; a test checks.
+ */
+export async function panelPageLimited(): Promise<boolean> {
+  const result = await hitPanelPageLimit(await getClientIp(), systemClock.now(), getConfig());
   return !result.allowed;
 }
 

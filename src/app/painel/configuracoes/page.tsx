@@ -9,11 +9,14 @@ import { ActionForm } from '../_ui/action-form';
 import { TextField } from '../_ui/fields';
 import { ui } from '../_ui/styles';
 import { saveSchedulingSettingsAction } from './actions';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Configurações' };
 
 export default async function SettingsPage() {
   await requireUser(OWNER_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const settings = await getSchedulingSettings();
 
   return (

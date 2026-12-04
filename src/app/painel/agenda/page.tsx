@@ -26,6 +26,8 @@ import {
 import { actorOf, PANEL_ROLES, param, uuidOrNull } from '../_lib/context';
 import { AppointmentCard } from '../_ui/appointment-card';
 import { ui } from '../_ui/styles';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from '../_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Agenda' };
 
@@ -33,6 +35,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function AgendaPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const params = await searchParams;
   const now = systemClock.now();
   const today = toLocalDate(now);

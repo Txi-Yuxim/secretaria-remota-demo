@@ -392,6 +392,21 @@ describe('secure link', () => {
     }
   });
 
+  it('in the demo, a link viewed again within minutes is audited once', async () => {
+    const linkViews = () =>
+      getDb().select().from(auditLog).where(eq(auditLog.action, 'appointment.link_viewed'));
+    await getLinkView(token, ctxAt());
+    await getLinkView(token, ctxAt(new Date(now.getTime() + 5 * 60_000)));
+    expect(await linkViews()).toHaveLength(1);
+    await getLinkView(token, ctxAt(new Date(now.getTime() + 10 * 60_000)));
+    expect(await linkViews()).toHaveLength(2);
+    // Outside the demo, every view is written.
+    const real = { now, config: { ...config, demoMode: false }, events };
+    await getLinkView(token, real);
+    await getLinkView(token, real);
+    expect(await linkViews()).toHaveLength(4);
+  });
+
   it('refuses forged, foreign and expired links', async () => {
     await expectCode(getLinkView(`${token.slice(0, -3)}abc`, ctxAt()), 'link_invalid');
     await expectCode(

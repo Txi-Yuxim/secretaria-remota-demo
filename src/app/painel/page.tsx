@@ -7,12 +7,15 @@ import { formatLongDate, localDaysRange, toLocalDate } from '@/shared/time/zoned
 import { actorOf, PANEL_ROLES } from './_lib/context';
 import { AppointmentCard } from './_ui/appointment-card';
 import { ui } from './_ui/styles';
+import { TooManyRequests } from '@/app/_ui/public-notices';
+import { panelPageLimited } from './_lib/rate-limit';
 
 export const metadata: Metadata = { title: 'Painel' };
 
+// The layout's check is not enough: Next.js can render a page without re-running its layout.
 export default async function PanelPage() {
-  // The layout's check is not enough: Next.js can render a page without re-running its layout.
   const user = await requireUser(PANEL_ROLES);
+  if (await panelPageLimited()) return <TooManyRequests />;
   const today = toLocalDate(systemClock.now());
   const items = await listAppointments(localDaysRange(today, today), { actor: actorOf(user) });
   const active = items.filter((item) => item.status !== 'cancelled');
