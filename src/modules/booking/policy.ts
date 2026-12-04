@@ -27,14 +27,32 @@ export interface LinkSubject {
   patientRescheduleCount: number;
 }
 
+/** Last moment the link may cancel or reschedule an appointment that starts at `startsAt`. */
+export function changeDeadline(
+  startsAt: Date,
+  settings: Pick<SchedulingSettings, 'cancelDeadlineHours'>,
+): Date {
+  return new Date(startsAt.getTime() - settings.cancelDeadlineHours * 60 * 60 * 1000);
+}
+
+/**
+ * Whether a time offered for rescheduling is already past its own deadline: once moved there,
+ * the link can no longer cancel or reschedule it. The reschedule page warns about these times.
+ */
+export function startsInsideChangeDeadline(
+  startsAt: Date,
+  settings: Pick<SchedulingSettings, 'cancelDeadlineHours'>,
+  now: Date,
+): boolean {
+  return now > changeDeadline(startsAt, settings);
+}
+
 export function linkPermissions(
   appointment: LinkSubject,
   settings: Pick<SchedulingSettings, 'cancelDeadlineHours' | 'maxReschedules'>,
   now: Date,
 ): LinkPermissions {
-  const deadline = new Date(
-    appointment.startsAt.getTime() - settings.cancelDeadlineHours * 60 * 60 * 1000,
-  );
+  const deadline = changeDeadline(appointment.startsAt, settings);
   const reschedulesLeft = Math.max(0, settings.maxReschedules - appointment.patientRescheduleCount);
   const open = appointment.status === 'scheduled' || appointment.status === 'confirmed';
   const started = appointment.startsAt <= now;

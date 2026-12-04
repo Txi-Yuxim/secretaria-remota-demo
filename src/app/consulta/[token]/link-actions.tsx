@@ -63,12 +63,17 @@ export function CancelButton({ token }: { token: string }) {
 export function RescheduleForm({
   token,
   slots,
+  deadlineHours,
 }: {
   token: string;
-  slots: { iso: string; label: string }[];
+  /** `insideDeadline`: once moved there, the link can no longer cancel or reschedule it. */
+  slots: { iso: string; label: string; insideDeadline: boolean }[];
+  deadlineHours: number;
 }) {
   const { pending, error, run } = usePublicAction(token);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const warn = slots.some((slot) => slot.iso === selected && slot.insideDeadline);
   return (
     <form
       aria-label="Novo horário"
@@ -90,13 +95,26 @@ export function RescheduleForm({
           {slots.map((slot) => (
             <li key={slot.iso}>
               <label className="flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-2 py-3 font-mono has-checked:border-brand-600 has-checked:bg-brand-50">
-                <input type="radio" name="startsAt" value={slot.iso} className="size-4" />
+                <input
+                  type="radio"
+                  name="startsAt"
+                  value={slot.iso}
+                  className="size-4"
+                  onChange={() => setSelected(slot.iso)}
+                />
                 {slot.label}
               </label>
             </li>
           ))}
         </ul>
       </fieldset>
+      {warn && (
+        <p role="status" className="rounded-lg bg-amber-100 px-3 py-2 text-amber-950">
+          Este horário já está dentro do prazo para cancelar ou remarcar ({deadlineHours} h antes).
+          Se remarcar para ele, não vai dar para cancelar nem remarcar de novo por este link: só
+          falando com o consultório.
+        </p>
+      )}
       <button type="submit" className={ui.primary} disabled={pending}>
         {pending ? 'Remarcando…' : 'Remarcar para este horário'}
       </button>

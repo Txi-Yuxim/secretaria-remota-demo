@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { startsInsideChangeDeadline } from '@/modules/booking/policy';
 import { BOOKING_ERROR_MESSAGES, freeSlotsByDay, visibleDays } from '@/modules/booking/service';
 import { getSchedulingSettings } from '@/modules/settings/scheduling-settings';
 import { formatLongDate, formatTime, toLocalDate } from '@/shared/time/zoned';
@@ -101,7 +102,9 @@ export default async function ReschedulePage({ params, searchParams }: Props) {
             slots={byDay.get(day)!.map((slot) => ({
               iso: slot.toISOString(),
               label: formatTime(slot),
+              insideDeadline: startsInsideChangeDeadline(slot, settings, ctx.now),
             }))}
+            deadlineHours={settings.cancelDeadlineHours}
           />
         </section>
       )}

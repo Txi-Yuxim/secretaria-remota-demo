@@ -57,6 +57,8 @@ test('patient books online, confirms, reschedules and cancels through the link',
   await page.goto(`${link}/remarcar?de=${day}&data=${day}`);
   const reschedule = page.getByRole('form', { name: 'Novo horário' });
   await reschedule.getByRole('radio', { name: '10:00' }).check();
+  // Weeks ahead: well before the 24 h deadline, so no warning.
+  await expect(reschedule.getByRole('status')).toHaveCount(0);
   await reschedule.getByRole('button', { name: 'Remarcar para este horário' }).click();
   await expect(main(page).getByRole('status')).toHaveText('Consulta remarcada.');
   await expect(main(page).getByText('10:00 às 10:50')).toBeVisible();
@@ -80,6 +82,54 @@ test('patient books online, confirms, reschedules and cancels through the link',
   await expect(
     page.getByRole('form', { name: 'Seus dados' }).getByRole('radio', { name: '10:00' }),
   ).toBeVisible();
+});
+
+const DEADLINE = 'Prazo para cancelar ou remarcar sem custo (horas antes)';
+
+async function setChangeDeadline(page: import('@playwright/test').Page, hours: string) {
+  await page.goto('/painel/configuracoes');
+  const form = page.getByRole('form', { name: 'Regras da agenda' });
+  await form.getByLabel(DEADLINE).fill(hours);
+  await form.getByRole('button', { name: 'Salvar regras' }).click();
+  await expect(form.getByRole('status')).toHaveText('Regras salvas. Valem a partir de agora.');
+}
+
+test('the reschedule page warns about a time already inside the change deadline', async ({
+  page,
+}) => {
+  // With a 30-day deadline, an appointment 6 weeks ahead can still move; a time 3 weeks ahead
+  // is already inside the deadline. Days no other spec uses.
+  const booked = futureWeekday(1, 6);
+  const target = futureWeekday(2, 3);
+  await page.goto('/entrar');
+  await page.getByRole('button', { name: 'Entrar como médica' }).click();
+  await expect(page).toHaveURL(/\/painel$/);
+  await setChangeDeadline(page, '720');
+  try {
+    await page.goto('/agendar');
+    await main(page)
+      .getByRole('link', { name: /^Consulta 50 min · Presencial/ })
+      .click();
+    await expect(page).toHaveURL(/\/agendar\?tipo=[0-9a-f-]+$/);
+    await page.goto(`${page.url()}&de=${booked}&data=${booked}`);
+    const form = page.getByRole('form', { name: 'Seus dados' });
+    await form.getByRole('radio', { name: '09:00' }).check();
+    await form.getByLabel('Nome', { exact: true }).fill('Sofia Exemplo');
+    await form.getByLabel('Telefone (WhatsApp)').fill('+55 00 90000-0202');
+    await form.getByRole('checkbox').check();
+    await form.getByRole('button', { name: 'Marcar consulta' }).click();
+    await expect(page).toHaveURL(/\/consulta\/[A-Za-z0-9_.-]+\?marcada=1$/);
+    const link = new URL(page.url()).pathname;
+
+    await page.goto(`${link}/remarcar?de=${target}&data=${target}`);
+    const reschedule = page.getByRole('form', { name: 'Novo horário' });
+    await reschedule.getByRole('radio', { name: '09:00' }).check();
+    await expect(reschedule.getByRole('status')).toContainText(
+      'Este horário já está dentro do prazo para cancelar ou remarcar (720 h antes).',
+    );
+  } finally {
+    await setChangeDeadline(page, '24');
+  }
 });
 
 test('a forged link shows a message and nothing else', async ({ page }) => {
