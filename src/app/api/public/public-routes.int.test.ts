@@ -174,6 +174,31 @@ describe('POST /api/public/bookings', () => {
   });
 });
 
+describe('per-phone limit over HTTP', () => {
+  it('answers exactly like the per-IP limit, so it reveals nothing about the number', async () => {
+    const { maxBookings } = getConfig().bookingPhoneLimit;
+    // Every other offered time: an hour apart, so they never overlap nor break the gap.
+    const apart = slots.filter((_, i) => i % 2 === 0);
+    for (let i = 0; i < maxBookings; i++) {
+      await book({ startsAt: apart[i]!.toISOString(), name: `Pessoa ${i} Exemplo` });
+    }
+    const byPhone = await bookingPost(
+      post('/api/public/bookings', booking({ startsAt: apart[maxBookings]!.toISOString() })),
+    );
+    expect(byPhone.status).toBe(429);
+    expect(Number(byPhone.headers.get('retry-after'))).toBeGreaterThan(0);
+    const phoneBody = await byPhone.json();
+
+    ipCounter += 1;
+    for (let i = 0; i < RATE_LIMITS.publicBooking.limit; i++) {
+      await bookingPost(post('/api/public/bookings', booking({ consent: false })));
+    }
+    const byIp = await bookingPost(post('/api/public/bookings', booking()));
+    expect(byIp.status).toBe(429);
+    expect(phoneBody).toEqual(await byIp.json());
+  });
+});
+
 describe('POST /api/public/appointment-links', () => {
   it('confirms, reschedules (new link) and cancels through the link', async () => {
     const token = await book();

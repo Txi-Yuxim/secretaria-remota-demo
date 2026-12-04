@@ -37,6 +37,7 @@ const ERROR_STATUS: Record<BookingErrorCode, number> = {
   slot_unavailable: 409,
   link_invalid: 404,
   link_expired: 410,
+  rate_limited: 429,
   not_open: 409,
   started: 409,
   already_confirmed: 409,
@@ -58,8 +59,18 @@ export interface PublicErrorBody {
   fieldErrors?: Record<string, string>;
 }
 
-function errorResponse(status: number, error: string, message: string, extra = {}): Response {
-  return jsonResponse(status, { ok: false, error, message, ...extra } satisfies PublicErrorBody);
+function errorResponse(
+  status: number,
+  error: string,
+  message: string,
+  extra = {},
+  headers: HeadersInit = {},
+): Response {
+  return jsonResponse(
+    status,
+    { ok: false, error, message, ...extra } satisfies PublicErrorBody,
+    headers,
+  );
 }
 
 export async function publicPost(
@@ -80,7 +91,7 @@ export async function publicPost(
       {
         ok: false,
         error: 'rate_limited',
-        message: 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.',
+        message: BOOKING_ERROR_MESSAGES.rate_limited,
       } satisfies PublicErrorBody,
       { 'Retry-After': String(limit.retryAfterSeconds) },
     );
@@ -97,6 +108,7 @@ export async function publicPost(
         error.code,
         BOOKING_ERROR_MESSAGES[error.code],
         error.fieldErrors ? { fieldErrors: error.fieldErrors } : {},
+        error.retryAfterSeconds ? { 'Retry-After': String(error.retryAfterSeconds) } : {},
       );
     }
     logger.error('public request failed', { scope, error });

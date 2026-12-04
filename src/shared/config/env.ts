@@ -30,6 +30,13 @@ export interface LoginLimits {
   maxSlowdownMs: number;
 }
 
+/** Online bookings per phone number, on top of the per-IP limit. */
+export interface BookingPhoneLimit {
+  /** Successful online bookings one phone may make inside the window. */
+  maxBookings: number;
+  windowSeconds: number;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL é obrigatória'),
@@ -52,6 +59,8 @@ const envSchema = z.object({
   LOGIN_MAX_FAILURES_PER_EMAIL_IP: count(5),
   LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL: count(10),
   LOGIN_MAX_SLOWDOWN_MS: z.coerce.number().int().min(0).max(8000).default(5000),
+  BOOKING_MAX_PER_PHONE: count(3),
+  BOOKING_PHONE_WINDOW_SECONDS: count(24 * 60 * 60),
 });
 
 export interface AppConfig {
@@ -74,6 +83,7 @@ export interface AppConfig {
   demoResetSecret: string | undefined;
   devAllowedRecipients: string[];
   loginLimits: LoginLimits;
+  bookingPhoneLimit: BookingPhoneLimit;
 }
 
 export class ConfigError extends Error {
@@ -161,6 +171,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
       maxFailuresPerEmailIp: e.LOGIN_MAX_FAILURES_PER_EMAIL_IP,
       slowdownAfterFailuresPerEmail: e.LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL,
       maxSlowdownMs: e.LOGIN_MAX_SLOWDOWN_MS,
+    },
+    bookingPhoneLimit: {
+      maxBookings: e.BOOKING_MAX_PER_PHONE,
+      windowSeconds: e.BOOKING_PHONE_WINDOW_SECONDS,
     },
   };
 }

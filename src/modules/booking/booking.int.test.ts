@@ -8,6 +8,7 @@ import { rescheduleAppointment } from '@/modules/scheduling/appointments';
 import { appointments, serviceTypes } from '@/modules/scheduling/schema';
 import { saveSchedulingSettings } from '@/modules/settings/scheduling-settings';
 import { getDb } from '@/shared/db/client';
+import { rateLimits } from '@/shared/rate-limit/schema';
 import { seedDemo } from '@/shared/demo/seed';
 import { createEventBus, type EventBus } from '@/shared/events/bus';
 import {
@@ -34,6 +35,8 @@ const config: BookingContext['config'] = {
   staticMeetingUrl: 'https://sala.example.com/demo',
   encryptionKey: Buffer.alloc(32, 7).toString('base64'),
   encryptionPreviousKeys: [],
+  rateLimitSecret: 'test-rate-limit-secret-'.padEnd(40, 'y'),
+  bookingPhoneLimit: { maxBookings: 3, windowSeconds: 86400 },
 };
 
 let events: EventBus;
@@ -221,8 +224,10 @@ describe('online booking', () => {
 
     it('lets only one of two simultaneous bookings of neighbouring times through', async () => {
       for (let round = 0; round < 5; round++) {
+        // Each round starts clean, including the per-phone counters.
         await getDb().delete(consents);
         await getDb().delete(appointments);
+        await getDb().delete(rateLimits);
         const results = await Promise.allSettled([
           bookAppointment(request(), ctxAt()),
           bookAppointment(request({ ...igor, startsAt: nineFiftyFive }), ctxAt()),
@@ -298,6 +303,68 @@ describe('online booking', () => {
       'closed',
     );
     expect(await rows()).toEqual({ patients: 0, appointments: 0, consents: 0 });
+  });
+});
+
+describe('per-phone limit on online bookings', () => {
+  const limited = (at: Date = now): BookingContext => ({
+    ...ctxAt(at),
+    config: { ...config, bookingPhoneLimit: { maxBookings: 2, windowSeconds: 86400 } },
+  });
+  const times = [
+    '2026-12-08T12:00:00.000Z',
+    '2026-12-08T13:00:00.000Z',
+    '2026-12-08T14:00:00.000Z',
+  ];
+
+  it('refuses the booking past the limit, however the number is written', async () => {
+    await bookAppointment(request({ startsAt: times[0] }), limited());
+    await bookAppointment(
+      request({ startsAt: times[1], name: 'Davi Exemplo', phone: '(00) 90000-0101' }),
+      limited(),
+    );
+    const error = await expectCode(
+      bookAppointment(request({ startsAt: times[2], name: 'Eva Exemplo' }), limited()),
+      'rate_limited',
+    );
+    expect(error.retryAfterSeconds).toBeGreaterThan(0);
+    expect(await rows()).toEqual({ patients: 2, appointments: 2, consents: 2 });
+    const rejected = await getDb()
+      .select({ metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(eq(auditLog.action, 'booking.rejected'));
+    expect(rejected).toEqual([{ metadata: { reason: 'phone_limit' } }]);
+  });
+
+  it('another phone is not affected', async () => {
+    await bookAppointment(request({ startsAt: times[0] }), limited());
+    await bookAppointment(request({ startsAt: times[1] }), limited());
+    await bookAppointment(
+      request({ startsAt: times[2], name: 'Igor Exemplo', phone: '+55 00 90000-0102' }),
+      limited(),
+    );
+  });
+
+  it('only bookings that go through count: refused attempts give their hit back', async () => {
+    await bookAppointment(
+      request({ startsAt: times[0], name: 'Igor Exemplo', phone: '+55 00 90000-0102' }),
+      limited(),
+    );
+    for (let i = 0; i < 3; i++) {
+      await expectCode(
+        bookAppointment(request({ startsAt: times[0] }), limited()),
+        'slot_unavailable',
+      );
+    }
+    await bookAppointment(request({ startsAt: times[1] }), limited());
+    await bookAppointment(request({ startsAt: times[2] }), limited());
+  });
+
+  it('starts over when the window ends', async () => {
+    await bookAppointment(request({ startsAt: times[0] }), limited());
+    await bookAppointment(request({ startsAt: times[1] }), limited());
+    const nextDay = new Date(now.getTime() + 86400_000);
+    await bookAppointment(request({ startsAt: '2026-12-09T13:00:00.000Z' }), limited(nextDay));
   });
 });
 

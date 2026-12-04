@@ -35,6 +35,7 @@ import type { AppConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
 import { createDeferredBus, eventBus, type EventBus } from '@/shared/events/bus';
+import { consumeRateLimit, rateLimitKey, refundRateLimit } from '@/shared/rate-limit/rate-limit';
 import { logger } from '@/shared/logger';
 import { addDays, isLocalDate, toLocalDate, type LocalDate } from '@/shared/time/zoned';
 import { linkPermissions, type LinkPermissions, type LinkRefusal } from './policy';
@@ -59,6 +60,7 @@ export type BookingErrorCode =
   | 'slot_unavailable'
   | 'link_invalid'
   | 'link_expired'
+  | 'rate_limited'
   | LinkRefusal;
 
 export const BOOKING_ERROR_MESSAGES: Record<BookingErrorCode, string> = {
@@ -70,6 +72,9 @@ export const BOOKING_ERROR_MESSAGES: Record<BookingErrorCode, string> = {
   slot_unavailable: 'Esse horário não está mais livre. Escolha outro.',
   link_invalid: 'Link inválido. Confira se ele foi copiado inteiro.',
   link_expired: 'Este link expirou. Para mudar a consulta, fale com o consultório.',
+  // Same words for the per-IP and the per-phone limit: the answer never tells which one,
+  // so it reveals nothing about bookings made with someone else's number.
+  rate_limited: 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.',
   not_open: 'Esta consulta já foi cancelada ou encerrada.',
   started: 'O horário desta consulta já passou.',
   already_confirmed: 'Presença já confirmada.',
@@ -82,6 +87,7 @@ export class BookingError extends Error {
   constructor(
     readonly code: BookingErrorCode,
     readonly fieldErrors?: FieldErrors,
+    readonly retryAfterSeconds?: number,
   ) {
     super(`Booking error: ${code}`);
     this.name = 'BookingError';
@@ -99,6 +105,8 @@ export interface BookingContext {
     | 'staticMeetingUrl'
     | 'encryptionKey'
     | 'encryptionPreviousKeys'
+    | 'rateLimitSecret'
+    | 'bookingPhoneLimit'
   >;
   events?: EventBus;
 }
@@ -257,6 +265,30 @@ export async function bookAppointment(
   if (!type) throw new BookingError('inactive_type');
   const startsAt = new Date(input.startsAt);
 
+  // Per phone, on top of the per-IP limit: only bookings that go through count. The hit is
+  // taken first and given back on failure, so the count stays exact under concurrent requests.
+  const phoneLimit = ctx.config.bookingPhoneLimit;
+  const phoneKey = rateLimitKey('booking:phone', patient.value.phone, ctx.config.rateLimitSecret);
+  const phoneHit = await consumeRateLimit(
+    phoneKey,
+    { limit: phoneLimit.maxBookings, windowSeconds: phoneLimit.windowSeconds },
+    ctx.now,
+    db,
+  );
+  if (!phoneHit.allowed) {
+    await refundRateLimit(phoneKey, phoneHit.windowStart, db);
+    await recordAudit(
+      {
+        actor: PUBLIC,
+        action: 'booking.rejected',
+        metadata: { reason: 'phone_limit' },
+        at: ctx.now,
+      },
+      db,
+    );
+    throw new BookingError('rate_limited', undefined, phoneHit.retryAfterSeconds);
+  }
+
   // Events only go out once everything below is committed.
   const deferred = createDeferredBus(ctx.events ?? eventBus);
   const appointment = await db
@@ -288,7 +320,10 @@ export async function bookAppointment(
       );
       return created;
     })
-    .catch(fromAppointmentError);
+    .catch(async (error: unknown) => {
+      await refundRateLimit(phoneKey, phoneHit.windowStart, db);
+      return fromAppointmentError(error);
+    });
   await deferred.flush().catch((error) => {
     logger.error('domain event handler failed', { event: 'appointment.created', error });
   });

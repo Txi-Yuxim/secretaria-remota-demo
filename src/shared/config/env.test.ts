@@ -114,6 +114,29 @@ describe('demoModeFromEnv (banner, noindex)', () => {
   });
 });
 
+describe('booking phone limit config', () => {
+  it('defaults to 3 online bookings per phone per day', () => {
+    expect(parseConfig(base).bookingPhoneLimit).toEqual({ maxBookings: 3, windowSeconds: 86400 });
+  });
+
+  it('reads other values from the environment (e.g. looser for the demo)', () => {
+    const config = parseConfig({
+      ...base,
+      BOOKING_MAX_PER_PHONE: '20',
+      BOOKING_PHONE_WINDOW_SECONDS: '3600',
+    });
+    expect(config.bookingPhoneLimit).toEqual({ maxBookings: 20, windowSeconds: 3600 });
+  });
+
+  it.each([
+    ['BOOKING_MAX_PER_PHONE', '0'],
+    ['BOOKING_MAX_PER_PHONE', 'abc'],
+    ['BOOKING_PHONE_WINDOW_SECONDS', '1.5'],
+  ])('refuses %s=%j', (name, value) => {
+    expect(problemsOf({ ...base, [name]: value })).toEqual([expect.stringContaining(name)]);
+  });
+});
+
 describe('login limits config', () => {
   it('has safe defaults', () => {
     expect(parseConfig(base).loginLimits).toEqual({
