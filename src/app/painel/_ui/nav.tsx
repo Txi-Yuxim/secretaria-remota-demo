@@ -8,6 +8,7 @@ import { isOwnerOnlyPath } from '../_lib/sections';
 const LINKS = [
   { href: '/painel', label: 'Hoje' },
   { href: '/painel/agenda', label: 'Agenda' },
+  { href: '/painel/conversas', label: 'Conversas' },
   { href: '/painel/pacientes', label: 'Pacientes' },
   { href: '/painel/lista-de-espera', label: 'Lista de espera' },
   { href: '/painel/minha-agenda', label: 'Minha agenda' },

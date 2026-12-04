@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireUser } from '@/modules/auth/next';
+import { getInboxAlerts } from '@/modules/chatbot/conversations';
 import { listAppointments, listFollowUps } from '@/modules/scheduling/appointments';
 import { getConfig } from '@/shared/config/env';
 import { DEMO_CLOCK_STEPS, getDemoClockOffset } from '@/shared/demo/clock';
@@ -34,6 +35,7 @@ export default async function PanelPage() {
   const items = await listAppointments(localDaysRange(today, today), { actor });
   const active = items.filter((item) => item.status !== 'cancelled');
   const { pendingConfirmations, noShows } = await listFollowUps(now, { actor });
+  const inbox = await getInboxAlerts();
 
   return (
     <main className="flex flex-col gap-6 px-4 py-6">
@@ -85,6 +87,24 @@ export default async function PanelPage() {
         )}
       </section>
 
+      <section className={ui.section} aria-labelledby="inbox-title">
+        <h2 id="inbox-title" className={ui.h2}>
+          Mensagens para a equipe
+        </h2>
+        <p className={ui.hint}>Conversas de WhatsApp que esperam uma pessoa responder.</p>
+        {inbox.waiting === 0 ? (
+          <p className="text-slate-600">Nenhuma esperando.</p>
+        ) : (
+          <p className={inbox.emergencies > 0 ? 'font-semibold text-red-800' : 'text-slate-800'}>
+            {count(inbox.waiting, 'conversa esperando', 'conversas esperando')}
+            {inbox.emergencies > 0 && ` (${count(inbox.emergencies, 'urgência', 'urgências')})`}
+          </p>
+        )}
+        <Link href="/painel/conversas" className={ui.secondary}>
+          Abrir conversas
+        </Link>
+      </section>
+
       <section className={ui.section} aria-labelledby="no-shows-title">
         <h2 id="no-shows-title" className={ui.h2}>
           Faltas
@@ -107,6 +127,11 @@ export default async function PanelPage() {
         <Link href="/painel/lista-de-espera" className="text-brand-700 underline">
           Lista de espera
         </Link>
+        {config.demoMode && (
+          <Link href="/demo/whatsapp" className="text-brand-700 underline">
+            Simulador de WhatsApp (converse como paciente)
+          </Link>
+        )}
         {config.demoMode && (
           <Link href="/demo/outbox" className="text-brand-700 underline">
             Caixa de saída simulada (mensagens que seriam enviadas)
