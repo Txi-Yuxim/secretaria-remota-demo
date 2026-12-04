@@ -7,3 +7,5 @@ test-results
 coverage
 CLAUDE.md
 next-env.d.ts
+# Local config of another tool; not part of the project.
+sem-plugin.json
