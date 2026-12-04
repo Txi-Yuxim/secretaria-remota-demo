@@ -27,6 +27,7 @@ import {
   uuidOrNull,
   type FormState,
 } from '../_lib/context';
+import { panelActionLimited, RATE_LIMITED } from '../_lib/rate-limit';
 
 function failure(error: unknown): FormState {
   if (error instanceof AppointmentError) return { error: APPOINTMENT_ERROR_MESSAGES[error.code] };
@@ -56,6 +57,7 @@ export async function createAppointmentAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const startsAt = startFrom(fields);
   if (typeof startsAt === 'string') return { error: startsAt };
@@ -105,6 +107,7 @@ export async function searchPatientsAction(
   query: string,
 ): Promise<{ id: string; name: string; phone: string }[]> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return [];
   if (typeof query !== 'string' || query.trim().length < 2) return [];
   const found = await searchPatients(query.slice(0, 100), { actor: actorOf(user) });
   return found.map((p) => ({ id: p.id, name: p.name, phone: maskedPhone(p.phone) }));
@@ -115,6 +118,7 @@ export async function rescheduleAppointmentAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const id = uuidOrNull(fields.id);
   if (!id) return { error: APPOINTMENT_ERROR_MESSAGES.not_found };
@@ -133,6 +137,7 @@ export async function updateAppointmentAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const id = uuidOrNull(fields.id);
   const serviceTypeId = uuidOrNull(fields.serviceTypeId);
@@ -152,6 +157,7 @@ export async function cancelAppointmentAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const id = uuidOrNull(formData.get('id'));
   if (!id) return { error: APPOINTMENT_ERROR_MESSAGES.not_found };
   try {
@@ -168,6 +174,7 @@ export async function setAppointmentStatusAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const id = uuidOrNull(formData.get('id'));
   const status = formData.get('status');
   if (!id) return { error: APPOINTMENT_ERROR_MESSAGES.not_found };

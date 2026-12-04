@@ -6,8 +6,14 @@ import type { AppointmentContext } from '@/modules/scheduling/appointments';
 import { getConfig } from '@/shared/config/env';
 import { systemClock } from '@/shared/clock';
 
-/** The doctor and the secretary both run the agenda (CLAUDE.md, section 2). */
+/** The doctor and the secretary both run the agenda and the patients (CLAUDE.md, section 2). */
 export const PANEL_ROLES: readonly UserRole[] = ['owner', 'staff'];
+
+/**
+ * Only the doctor: settings, chatbot and emergency texts, audit, export or erase a patient
+ * (CLAUDE.md, section 9). A test checks that the pages and actions of these areas use it.
+ */
+export const OWNER_ROLES: readonly UserRole[] = ['owner'];
 
 export function actorOf(user: SessionUser): AuditActor {
   return { type: 'user', userId: user.id };

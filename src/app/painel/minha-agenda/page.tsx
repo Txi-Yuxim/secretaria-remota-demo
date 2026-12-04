@@ -47,7 +47,7 @@ const MODALITIES = Object.entries(MODALITY_LABELS).map(([value, label]) => ({ va
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function MyAgendaPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireUser(PANEL_ROLES);
+  const user = await requireUser(PANEL_ROLES);
   const query = await searchParams;
   const now = systemClock.now();
   const professionalId = await getProfessionalId();
@@ -236,9 +236,13 @@ export default async function MyAgendaPage({ searchParams }: { searchParams: Sea
           <li>Prazo para cancelar ou remarcar sem custo: {settings.cancelDeadlineHours} h</li>
           <li>Remarcações permitidas pelo paciente: {settings.maxReschedules}</li>
         </ul>
-        <p className={ui.hint}>
-          Valores provisórios. A tela para mudar estas regras chega no próximo marco.
-        </p>
+        {user.role === 'owner' ? (
+          <Link href="/painel/configuracoes" className="text-sm text-brand-700 underline">
+            Mudar as regras em Configurações
+          </Link>
+        ) : (
+          <p className={ui.hint}>Só a médica muda estas regras.</p>
+        )}
       </section>
     </main>
   );

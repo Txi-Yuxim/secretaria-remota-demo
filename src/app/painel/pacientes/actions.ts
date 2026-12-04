@@ -13,6 +13,7 @@ import {
   uuidOrNull,
   type FormState,
 } from '../_lib/context';
+import { panelActionLimited, RATE_LIMITED } from '../_lib/rate-limit';
 
 function validate(fields: Record<string, string>) {
   return validatePatientInput(
@@ -32,6 +33,7 @@ export async function createPatientAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const result = validate(formFields(formData));
   if (!result.ok) return { error: Object.values(result.errors).join(' ') };
   const patient = await createPatient(result.value, patientContext(user));
@@ -43,6 +45,7 @@ export async function updatePatientAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const id = uuidOrNull(fields.id);
   if (!id) return { error: 'Paciente não encontrado.' };

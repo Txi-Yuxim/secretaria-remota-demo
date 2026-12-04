@@ -45,6 +45,9 @@ export default async function PanelPage() {
           Ver a semana
         </Link>
       </div>
+      <Link href="/agendar" className="text-sm text-brand-700 underline">
+        Abrir a página de agendamento online (pública)
+      </Link>
     </main>
   );
 }

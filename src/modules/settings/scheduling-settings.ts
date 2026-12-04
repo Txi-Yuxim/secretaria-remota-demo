@@ -9,7 +9,7 @@ export const SCHEDULING_SETTINGS_KEY = 'scheduling';
 
 /**
  * Scheduling rules the doctor can change. The defaults are placeholders until she decides
- * (CLAUDE.md, section 14, "Regras da agenda"); the edit screen arrives in D2.
+ * (CLAUDE.md, section 14, "Regras da agenda"). Only the doctor edits them (Configurações).
  */
 export const schedulingSettingsSchema = z.object({
   /** Earliest a new booking may start, counted from now. */
@@ -79,4 +79,84 @@ export async function saveSchedulingSettings(
     );
     return value;
   });
+}
+
+/** One editable rule, as the settings screen shows it. Limits mirror the schema above. */
+export interface SchedulingSettingField {
+  key: keyof SchedulingSettings;
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  hint: string;
+}
+
+export const SCHEDULING_SETTING_FIELDS: readonly SchedulingSettingField[] = [
+  {
+    key: 'minAdvanceMinutes',
+    label: 'Antecedência mínima para marcar',
+    unit: 'minutos',
+    min: 0,
+    max: 60 * 24 * 30,
+    hint: 'Ex.: 120 = ninguém marca para daqui a menos de 2 horas.',
+  },
+  {
+    key: 'maxAdvanceDays',
+    label: 'Antecedência máxima para marcar',
+    unit: 'dias',
+    min: 1,
+    max: 365,
+    hint: 'Até quantos dias à frente a agenda fica aberta.',
+  },
+  {
+    key: 'bufferMinutes',
+    label: 'Intervalo entre consultas',
+    unit: 'minutos',
+    min: 0,
+    max: 240,
+    hint: 'Tempo livre mantido antes e depois de cada consulta.',
+  },
+  {
+    key: 'slotStepMinutes',
+    label: 'Horários oferecidos a cada',
+    unit: 'minutos',
+    min: 5,
+    max: 240,
+    hint: 'Ex.: 30 oferece 08:00, 08:30, 09:00…',
+  },
+  {
+    key: 'cancelDeadlineHours',
+    label: 'Prazo para cancelar ou remarcar sem custo',
+    unit: 'horas antes',
+    min: 0,
+    max: 24 * 30,
+    hint: 'Depois dele, o link do paciente não cancela nem remarca: ele fala com o consultório.',
+  },
+  {
+    key: 'maxReschedules',
+    label: 'Remarcações permitidas pelo paciente',
+    unit: 'vezes por consulta',
+    min: 0,
+    max: 10,
+    hint: 'Pelo link. A equipe continua podendo remarcar pelo painel.',
+  },
+];
+
+/** The settings form, field by field, with pt-BR messages. Pure: strings in, rules out. */
+export function parseSchedulingSettingsForm(
+  fields: Record<string, string | undefined>,
+): { ok: true; value: SchedulingSettings } | { ok: false; error: string } {
+  const value: Partial<SchedulingSettings> = {};
+  for (const field of SCHEDULING_SETTING_FIELDS) {
+    const raw = (fields[field.key] ?? '').trim();
+    const number = Number(raw);
+    if (raw === '' || !/^\d+$/.test(raw) || number < field.min || number > field.max) {
+      return {
+        ok: false,
+        error: `${field.label}: use um número inteiro de ${field.min} a ${field.max} (${field.unit}).`,
+      };
+    }
+    value[field.key] = number;
+  }
+  return { ok: true, value: schedulingSettingsSchema.parse(value) };
 }

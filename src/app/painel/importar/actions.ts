@@ -9,6 +9,7 @@ import {
   type ImportResult,
 } from '@/modules/scheduling/csv-import';
 import { appointmentContext, PANEL_ROLES } from '../_lib/context';
+import { panelActionLimited, RATE_LIMITED } from '../_lib/rate-limit';
 
 export interface ImportState {
   csv?: string;
@@ -34,6 +35,7 @@ export async function previewImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const csv = csvFrom(formData);
   if (typeof csv !== 'string') return csv;
   return { csv, preview: await previewImport(csv, appointmentContext(user)) };
@@ -45,6 +47,7 @@ export async function commitImportAction(
   formData: FormData,
 ): Promise<ImportState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const csv = csvFrom(formData);
   if (typeof csv !== 'string') return csv;
   return { result: await commitImport(csv, appointmentContext(user)) };

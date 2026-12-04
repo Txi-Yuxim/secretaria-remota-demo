@@ -16,7 +16,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sair</button>
         </form>
       </header>
-      <PanelNav />
+      <PanelNav role={user.role} />
       {children}
     </div>
   );

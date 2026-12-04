@@ -37,6 +37,7 @@ import {
   uuidOrNull,
   type FormState,
 } from '../_lib/context';
+import { panelActionLimited, RATE_LIMITED } from '../_lib/rate-limit';
 
 const NOT_FOUND = 'Item não encontrado. Recarregue a página.';
 
@@ -63,6 +64,7 @@ export async function saveServiceTypeAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const parsed = parseServiceTypeInput({
     ...fields,
@@ -79,6 +81,7 @@ export async function saveServiceTypeAction(
 
 export async function saveRuleAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const parsed = parseRuleInput(fields);
   if (!parsed.ok) return { error: parsed.error };
@@ -97,6 +100,7 @@ export async function saveRuleAction(_prev: FormState, formData: FormData): Prom
 
 export async function deleteRuleAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const id = uuidOrNull(formData.get('id'));
   if (!id) return { error: NOT_FOUND };
   return run(() => deleteRule(id, actorOf(user)), 'Horário removido.');
@@ -111,6 +115,7 @@ export async function saveExceptionAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
   const parsed = parseExceptionInput(fields);
   if (!parsed.ok) return { error: parsed.error };
@@ -149,6 +154,7 @@ export async function resolveBlockConflictsAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const blockId = uuidOrNull(formData.get('blockId'));
   if (!blockId) return { error: BLOCK_CONFLICT_MESSAGES.block_not_found };
   const decisions = new Map<string, BlockDecision>();
@@ -173,6 +179,7 @@ export async function deleteExceptionAction(
   formData: FormData,
 ): Promise<FormState> {
   const user = await requireUser(PANEL_ROLES);
+  if (await panelActionLimited()) return RATE_LIMITED;
   const id = uuidOrNull(formData.get('id'));
   if (!id) return { error: NOT_FOUND };
   return run(() => deleteException(id, actorOf(user)), 'Removido.');

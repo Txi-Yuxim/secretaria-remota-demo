@@ -53,10 +53,26 @@ describe('panel auth guard', () => {
 
   it.each(
     actions.filter((a) => !PUBLIC_ACTIONS.has(a.name)).map((a) => [`${a.file} ${a.name}`, a]),
-  )('%s calls requireUser before anything else', (_label, action) => {
+  )('%s calls requireUser, then the shared rate limit, before anything else', (_label, action) => {
     // The body starts at the first brace that ends a line (return types may contain braces).
-    const firstStatement = action.body.slice(action.body.search(/\{\r?\n/) + 1).trim();
-    expect(firstStatement).toMatch(/^const user = await requireUser\(PANEL_ROLES\);/);
+    const firstStatements = action.body.slice(action.body.search(/\{\r?\n/) + 1).trim();
+    expect(firstStatements).toMatch(
+      /^const user = await requireUser\((PANEL_ROLES|OWNER_ROLES)\);\s+if \(await panelActionLimited\(\)\) return /,
+    );
+  });
+
+  /** Areas only the doctor may open (CLAUDE.md, section 9). */
+  const OWNER_ONLY_DIRS = ['configuracoes'];
+
+  it.each(OWNER_ONLY_DIRS)('everything under %s is for the doctor only', (dir) => {
+    const files = filesUnder(join(PANEL_DIR, dir), /\.tsx?$/).filter((file) =>
+      /requireUser\(/.test(readFileSync(file, 'utf8')),
+    );
+    expect(files.length).toBeGreaterThanOrEqual(2);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      expect(source, relative(process.cwd(), file)).not.toMatch(/requireUser\((?!OWNER_ROLES\))/);
+    }
   });
 
   it('does not export anything from action files but async functions and types', () => {
