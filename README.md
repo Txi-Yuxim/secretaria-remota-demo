@@ -27,4 +27,6 @@ Requisitos: Node 26 (`.nvmrc`) e PostgreSQL com dois bancos, um de desenvolvimen
 | `npm run db:migrate` | aplica as migrações                             |
 | `npm run db:seed`    | cria os dados fictícios                         |
 
+Páginas públicas: `/agendar` (agendamento online) e `/consulta/<link>` (confirmar, remarcar ou cancelar sem login, pelo link que aparece ao marcar). No painel, só a médica vê **Configurações** (regras da agenda).
+
 Importação da agenda por planilha: formato em [`docs/csv-import.md`](docs/csv-import.md).
