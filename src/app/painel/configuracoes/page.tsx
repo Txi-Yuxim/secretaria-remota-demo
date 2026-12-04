@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { requireUser } from '@/modules/auth/next';
 import {
   getSchedulingSettings,
@@ -22,6 +23,14 @@ export default async function SettingsPage() {
   return (
     <main className="flex flex-col gap-6 px-4 py-6">
       <h1 className={ui.h1}>Configurações</h1>
+      <nav aria-label="Atendimento por WhatsApp" className="flex flex-col gap-2">
+        <Link href="/painel/configuracoes/atendimento" className={ui.secondary}>
+          Atendimento automático e mensagem de urgência
+        </Link>
+        <Link href="/painel/configuracoes/perguntas" className={ui.secondary}>
+          Perguntas frequentes
+        </Link>
+      </nav>
       <section className={ui.section} aria-labelledby="rules-title">
         <h2 id="rules-title" className={ui.h2}>
           Regras da agenda
