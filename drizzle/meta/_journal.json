@@ -43,6 +43,13 @@
       "when": 1796408913056,
       "tag": "0005_waitlist_active_entry_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796415175900,
+      "tag": "0006_d4_chatbot",
+      "breakpoints": true
     }
   ]
 }
