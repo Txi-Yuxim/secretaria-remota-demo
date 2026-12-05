@@ -13,6 +13,7 @@ export const REASON_LABELS: Record<HandoffReason, string> = {
   clinical: 'pergunta que só uma pessoa responde',
   bot_off: 'atendimento automático desligado',
   team: 'assumida pela equipe',
+  error: 'falha no atendimento automático',
 };
 
 export const STATE_BADGE: Record<ConversationState, string> = {

@@ -57,6 +57,13 @@
       "when": 1796509060909,
       "tag": "0007_d4_last_emergency_at",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796509714926,
+      "tag": "0008_d4_handoff_error",
+      "breakpoints": true
     }
   ]
 }

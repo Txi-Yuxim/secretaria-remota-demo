@@ -98,6 +98,8 @@ export const handoffReason = pgEnum('handoff_reason', [
   'bot_off',
   /** Someone of the team took the conversation on their own. */
   'team',
+  /** The bot failed on a message: a person answers it instead. */
+  'error',
 ]);
 export type HandoffReason = (typeof handoffReason.enumValues)[number];
 

@@ -34,14 +34,26 @@ const TEXT_NUMBER = /\+?\d[\d\s().-]{6,}\d/g;
  * so real data cannot enter the demo through a text box either (CLAUDE.md rule 9).
  */
 export function containsRealContactData(text: string): boolean {
-  for (const email of text.match(TEXT_EMAIL) ?? []) {
-    if (!isDemoSafeEmail(email)) return true;
-  }
-  for (const run of text.match(TEXT_NUMBER) ?? []) {
-    const digits = run.replace(/\D/g, '');
-    if (digits.length >= 8 && !/^(55)?00\d{8,9}$/.test(digits)) return true;
-  }
-  return false;
+  return (
+    (text.match(TEXT_EMAIL) ?? []).some((email) => !isDemoSafeEmail(email)) ||
+    (text.match(TEXT_NUMBER) ?? []).some(isRealNumberRun)
+  );
+}
+
+/** A run of 8 or more digits that is not a phone with the fictitious area code 00. */
+function isRealNumberRun(run: string): boolean {
+  const digits = run.replace(/\D/g, '');
+  return digits.length >= 8 && !/^(55)?00\d{8,9}$/.test(digits);
+}
+
+/**
+ * The text with what `containsRealContactData` finds replaced by a placeholder. Only for what the
+ * demo must still take in although it carries such data: an emergency message (rule 4).
+ */
+export function maskRealContactData(text: string): string {
+  return text
+    .replace(TEXT_EMAIL, (email) => (isDemoSafeEmail(email) ? email : '[e-mail removido]'))
+    .replace(TEXT_NUMBER, (run) => (isRealNumberRun(run) ? '[número removido]' : run));
 }
 
 export const DEMO_TEXT_ERROR =

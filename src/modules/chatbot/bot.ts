@@ -112,6 +112,8 @@ export const TEXTS = {
     'Certo, chamei uma pessoa da equipe. Assim que possível, alguém responde por aqui.',
   handoffNotUnderstood:
     'Não consegui entender. Chamei uma pessoa da equipe, que vai responder por aqui assim que possível.',
+  handoffError:
+    'Não consegui responder agora. Chamei uma pessoa da equipe, que vai responder por aqui assim que possível.',
   handoffClinical:
     'Essa pergunta precisa ser respondida por uma pessoa da equipe, não pelo atendimento automático. ' +
     'Já avisei; aguarde a resposta por aqui.',
@@ -563,6 +565,21 @@ function isMenuCommand(text: string): boolean {
  * cancel through the booking module (same rules as the public page and the secure link), all in
  * the caller's transaction.
  */
+/** Whether the message carries an emergency keyword (rule 4). */
+export function isEmergency(text: string, settings: ChatbotSettings): boolean {
+  return settings.emergencyKeywords.length > 0 && matchesAny(text, settings.emergencyKeywords);
+}
+
+/** The fixed emergency text and an immediate alert, whoever has the chat (rule 4). */
+export function emergencyOutcome(settings: ChatbotSettings): BotOutcome {
+  return handoff('emergency', settings.emergencyText ? [settings.emergencyText] : []);
+}
+
+/** The bot failed: a person takes over. The patient hears it only while the bot had the chat. */
+export function failureOutcome(state: BotState['state']): BotOutcome {
+  return handoff('error', state === 'bot' ? [TEXTS.handoffError] : []);
+}
+
 export async function runBot(
   text: string,
   current: BotState,
@@ -572,9 +589,7 @@ export async function runBot(
   const flow = readFlow(current.flow);
 
   // 1. Risk: the fixed text and an immediate alert, whoever has the chat (rule 4).
-  if (settings.emergencyKeywords.length > 0 && matchesAny(text, settings.emergencyKeywords)) {
-    return handoff('emergency', settings.emergencyText ? [settings.emergencyText] : []);
-  }
+  if (isEmergency(text, settings)) return emergencyOutcome(settings);
   // 2. A person has the chat (or is about to): the bot stays quiet.
   if (current.state !== 'bot') {
     return { replies: [], flow, missCount: current.missCount, handoff: null };

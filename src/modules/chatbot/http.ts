@@ -21,7 +21,8 @@ import {
 const readSchema = z.object({ phone: z.string().max(40) });
 const sendSchema = z.object({
   phone: z.string().max(40),
-  text: z.string().max(MESSAGE_MAX * 2),
+  /** Longer than MESSAGE_MAX is kept cut, after looking for an emergency in all of it. */
+  text: z.string().max(MESSAGE_MAX * 4),
   /** Chosen by the page for each message: a double click sends it once. */
   messageId: z.uuid(),
 });

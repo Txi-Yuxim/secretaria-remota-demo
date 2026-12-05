@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { users } from '@/modules/auth/schema';
@@ -15,6 +15,7 @@ import { logger } from '@/shared/logger';
 import { TEXTS } from './bot';
 import {
   ChatError,
+  MESSAGE_MAX,
   getConversation,
   getInboxAlerts,
   getPatientSideMessages,
@@ -488,6 +489,63 @@ describe('agendar, remarcar, cancelar through the agenda module', () => {
   });
 });
 
+describe('a failure never swallows the message (item 4)', () => {
+  async function storedPatientMessages() {
+    const rows = await getDb()
+      .select()
+      .from(conversationMessages)
+      .where(eq(conversationMessages.author, 'patient'));
+    return rows.map((r) => r.body);
+  }
+
+  it('stores the message and calls a person when the bot fails', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    // The FAQ lookup fails: a real database error inside the bot.
+    await getDb().execute(sql`ALTER TABLE faq_entries RENAME TO faq_entries_off`);
+    try {
+      const { replies } = await say('Qual é o endereço de vocês?');
+      expect(replies).toEqual([TEXTS.handoffError]);
+      // Only the class and code of the error, never its message (section 9).
+      expect(error).toHaveBeenCalledWith('chat bot failed: handed to a person', {
+        conversationId: (await conversationOf()).id,
+        error: 'DrizzleQueryError (42P01)',
+      });
+    } finally {
+      await getDb().execute(sql`ALTER TABLE faq_entries_off RENAME TO faq_entries`);
+      error.mockRestore();
+    }
+    expect(await storedPatientMessages()).toEqual(['Qual é o endereço de vocês?']);
+    expect((await conversationOf()).state).toBe('waiting_human');
+    expect(await activeHandoff()).toMatchObject({ reason: 'error', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 0 });
+  });
+
+  it('finds an emergency in a message too long, and keeps it truncated', async () => {
+    const text = `${'conta '.repeat(200)}estou com dor no peito`;
+    expect(text.length).toBeGreaterThan(MESSAGE_MAX);
+    const { replies } = await say(text);
+    expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    const [body] = await storedPatientMessages();
+    expect(body).toHaveLength(MESSAGE_MAX);
+  });
+
+  it('keeps a message too long truncated instead of refusing it', async () => {
+    await say('a'.repeat(MESSAGE_MAX + 1));
+    const [body] = await storedPatientMessages();
+    expect(body).toBe('a'.repeat(MESSAGE_MAX));
+  });
+
+  it('in the demo, answers an emergency that carries a real phone, and stores it masked', async () => {
+    const { replies } = await say('dor no peito, liga 11 91234-5678 ou a@gmail.com');
+    expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+    const [body] = await storedPatientMessages();
+    expect(body).toContain('dor no peito');
+    expect(body).not.toMatch(/91234|5678|gmail/);
+  });
+});
+
 describe('messages in, safely', () => {
   it('stores and answers the same message id once (repeated webhook event)', async () => {
     const input = { phone: PHONE, text: 'oi', externalId: 'wamid.teste-1' };
@@ -504,7 +562,6 @@ describe('messages in, safely', () => {
     ['a CPF in the text', { phone: PHONE, text: 'meu cpf é 123.456.789-09' }, 'real_data'],
     ['a real e-mail', { phone: PHONE, text: 'paciente@gmail.com' }, 'real_data'],
     ['an empty message', { phone: PHONE, text: '   ' }, 'invalid_text'],
-    ['a message too long', { phone: PHONE, text: 'a'.repeat(1001) }, 'invalid_text'],
   ])('refuses %s in the demo and stores nothing', async (_l, input, code) => {
     const error = await receiveMessage({ ...input, externalId: randomUUID() }, chatCtx()).catch(
       (e: unknown) => e,

@@ -6,10 +6,22 @@ import { normalizePhone } from '@/modules/patients/validation';
 import { serviceWindowOpen } from '@/modules/messaging/whatsapp-cloud/adapter';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
-import { containsRealContactData, isDemoSafePhone } from '@/shared/demo/guards';
+import {
+  containsRealContactData,
+  isDemoSafePhone,
+  maskRealContactData,
+} from '@/shared/demo/guards';
 import { createDeferredBus, eventBus, type EventBus } from '@/shared/events/bus';
-import { logger } from '@/shared/logger';
-import { runBot, type ChatConfig } from './bot';
+import { describeErrorSafely, logger } from '@/shared/logger';
+import {
+  emergencyOutcome,
+  failureOutcome,
+  isEmergency,
+  runBot,
+  type BotContext,
+  type BotOutcome,
+  type ChatConfig,
+} from './bot';
 import {
   conversationMessages,
   conversations,
@@ -67,8 +79,27 @@ export function chatPhone(raw: string, options: { demoMode: boolean }): string {
   return phone;
 }
 
-/** A message's text, trimmed. In the demo, nothing that looks like real contact data. */
-export function chatText(raw: string, options: { demoMode: boolean }): string {
+/**
+ * A patient's message as stored: trimmed and cut to MESSAGE_MAX (never refused for its length,
+ * so an emergency at the end of a long message is not lost). In the demo, text that looks like
+ * real contact data is refused, except in an emergency: that one is answered and kept masked.
+ * Call it after looking for an emergency in the whole text.
+ */
+export function incomingText(
+  raw: string,
+  options: { demoMode: boolean; emergency: boolean },
+): string {
+  let text = raw.trim();
+  if (text.length === 0) throw new ChatError('invalid_text');
+  if (options.demoMode && containsRealContactData(text)) {
+    if (!options.emergency) throw new ChatError('real_data');
+    text = maskRealContactData(text);
+  }
+  return text.slice(0, MESSAGE_MAX);
+}
+
+/** A team answer, trimmed: refused when too long or, in the demo, with real contact data. */
+export function teamText(raw: string, options: { demoMode: boolean }): string {
   const text = raw.trim();
   if (text.length === 0 || text.length > MESSAGE_MAX) throw new ChatError('invalid_text');
   if (options.demoMode && containsRealContactData(text)) throw new ChatError('real_data');
@@ -144,6 +175,32 @@ export interface ReceiveResult {
 }
 
 /**
+ * The bot in a savepoint: if it fails, what it did is undone (its events too), the patient's
+ * message stays stored, and a person takes over (reason `error`). The log keeps only the error's
+ * class and code (section 9).
+ */
+async function runBotSafely(
+  text: string,
+  conversation: Conversation,
+  ctx: BotContext,
+): Promise<BotOutcome> {
+  const events = createDeferredBus(ctx.events);
+  try {
+    const outcome = await ctx.tx.transaction((sp) =>
+      runBot(text, conversation, { ...ctx, tx: sp, events }),
+    );
+    await events.flush();
+    return outcome;
+  } catch (error) {
+    logger.error('chat bot failed: handed to a person', {
+      conversationId: conversation.id,
+      error: describeErrorSafely(error),
+    });
+    return failureOutcome(conversation.state);
+  }
+}
+
+/**
  * One message from a patient: stored, answered by the bot (or left for the team), all in one
  * transaction with the conversation locked, so two messages of the same number are handled one
  * after the other. The same `externalId` twice (a repeated webhook event, a double click) is
@@ -155,13 +212,16 @@ export async function receiveMessage(
   db: DbOrTx = getDb(),
 ): Promise<ReceiveResult> {
   const phone = chatPhone(input.phone, ctx.config);
-  const text = chatText(input.text, ctx.config);
   const externalId = input.externalId.trim().slice(0, 200);
   if (!externalId) throw new ChatError('invalid_text');
 
   // Events of bookings made in the chat go out only after the commit.
   const deferred = createDeferredBus(ctx.events ?? eventBus);
   const result = await db.transaction(async (tx) => {
+    const settings = await getChatbotSettings(tx);
+    // The whole text, before it is cut or refused: an emergency is never lost (rule 4).
+    const emergency = isEmergency(input.text, settings);
+    const text = incomingText(input.text, { demoMode: ctx.config.demoMode, emergency });
     const conversation = await lockConversation(phone, ctx.now, tx);
     const [stored] = await tx
       .insert(conversationMessages)
@@ -176,15 +236,16 @@ export async function receiveMessage(
       .returning({ id: conversationMessages.id });
     if (!stored) return { conversationId: conversation.id, duplicate: true, replies: [] };
 
-    const settings = await getChatbotSettings(tx);
-    const outcome = await runBot(text, conversation, {
-      tx,
-      phone,
-      now: ctx.now,
-      config: ctx.config,
-      settings,
-      events: deferred,
-    });
+    const outcome = emergency
+      ? emergencyOutcome(settings)
+      : await runBotSafely(text, conversation, {
+          tx,
+          phone,
+          now: ctx.now,
+          config: ctx.config,
+          settings,
+          events: deferred,
+        });
     let state = conversation.state;
     if (outcome.handoff) state = await openHandoff(conversation, outcome.handoff, ctx.now, tx);
     for (const body of outcome.replies) {
@@ -311,7 +372,7 @@ export async function replyAsTeam(
   ctx: TeamContext & { demoMode: boolean },
   db: DbOrTx = getDb(),
 ): Promise<void> {
-  const text = chatText(rawText, ctx);
+  const text = teamText(rawText, ctx);
   await db.transaction(async (tx) => {
     const conversation = await lockById(id, tx);
     if (!serviceWindowOpen(conversation.lastInboundAt, ctx.now))
