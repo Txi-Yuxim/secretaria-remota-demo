@@ -60,12 +60,40 @@ async function activeHandoff(phone = PHONE) {
   return rows.find((h) => h.status !== 'closed') ?? null;
 }
 
+/** The first answer of the bot in a conversation ends with the "not an emergency channel" notice. */
+const firstAnswer = (...replies: string[]) => [...replies, TEXTS.notEmergencyChannel];
+
 let team: TeamContext;
 
 beforeEach(async () => {
   await seedDemo(getDb(), { demoMode: true });
   const [doctor] = await getDb().select().from(users).where(eq(users.role, 'staff'));
   team = { actor: { type: 'user', userId: doctor!.id }, now };
+});
+
+describe('not an emergency channel (item 6)', () => {
+  const samuAndCvv = (text: string) => text.includes('192') && text.includes('188');
+
+  it('the menu always says the channel does not replace emergency care (SAMU 192, CVV 188)', async () => {
+    await say('oi');
+    const { replies } = await say('menu');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toContain(TEXTS.notEmergencyChannel);
+    expect(samuAndCvv(TEXTS.notEmergencyChannel)).toBe(true);
+  });
+
+  it('the first answer of the bot carries it, whatever it is, and only the first', async () => {
+    const first = await say('Qual é o endereço de vocês?');
+    expect(first.replies.at(-1)).toBe(TEXTS.notEmergencyChannel);
+    expect(first.replies).toContain(DEMO_FAQ[0]!.answer);
+    const second = await say('Qual é o endereço de vocês?');
+    expect(second.replies).toEqual([DEMO_FAQ[0]!.answer, TEXTS.menuHint]);
+  });
+
+  it('also on a first answer that hands the chat to a person', async () => {
+    const { replies } = await say('quero falar com uma pessoa');
+    expect(replies).toEqual([TEXTS.handoffRequested, TEXTS.notEmergencyChannel]);
+  });
 });
 
 describe('menu and FAQ', () => {
@@ -79,7 +107,7 @@ describe('menu and FAQ', () => {
 
   it('answers a frequent question with the approved text only', async () => {
     const { replies } = await say('Qual é o endereço de vocês?');
-    expect(replies).toEqual([DEMO_FAQ[0]!.answer, TEXTS.menuHint]);
+    expect(replies).toEqual(firstAnswer(DEMO_FAQ[0]!.answer, TEXTS.menuHint));
   });
 
   it('lists the questions and answers the one picked by number', async () => {
@@ -286,7 +314,7 @@ describe('not understood and hand-off (rule 5, section 8)', () => {
   it.each(['5', 'quero falar com uma pessoa', 'Atendente, por favor'])(
     'hands over when the patient asks for a person: %s',
     async (text) => {
-      expect((await say(text)).replies).toEqual([TEXTS.handoffRequested]);
+      expect((await say(text)).replies).toEqual(firstAnswer(TEXTS.handoffRequested));
       expect(await activeHandoff()).toMatchObject({ reason: 'requested' });
     },
   );
@@ -369,13 +397,13 @@ describe('never clinical guidance (rule 3)', () => {
     'Quais exames devo fazer?',
   ])('hands "%s" to a person without trying the FAQ', async (text) => {
     const { replies } = await say(text);
-    expect(replies).toEqual([TEXTS.handoffClinical]);
+    expect(replies).toEqual(firstAnswer(TEXTS.handoffClinical));
     expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
   });
 
   it('does not answer an FAQ when the message asks "posso", "devo" or "tomar" beyond its question', async () => {
     const { replies } = await say('Posso comer antes da consulta online?');
-    expect(replies).toEqual([TEXTS.handoffClinical]);
+    expect(replies).toEqual(firstAnswer(TEXTS.handoffClinical));
     expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
   });
 
@@ -509,7 +537,7 @@ describe('agendar, remarcar, cancelar through the agenda module', () => {
 
   it("never shows or changes another number's appointments", async () => {
     await bookedFor(PHONE, thursday);
-    expect((await say('3', OTHER_PHONE)).replies).toEqual([TEXTS.noAppointments]);
+    expect((await say('3', OTHER_PHONE)).replies).toEqual(firstAnswer(TEXTS.noAppointments));
     expect((await say('2', OTHER_PHONE)).replies).toEqual([TEXTS.noAppointments]);
   });
 
@@ -539,7 +567,7 @@ describe('a failure never swallows the message (item 4)', () => {
     await getDb().execute(sql`ALTER TABLE faq_entries RENAME TO faq_entries_off`);
     try {
       const { replies } = await say('Qual é o endereço de vocês?');
-      expect(replies).toEqual([TEXTS.handoffError]);
+      expect(replies).toEqual(firstAnswer(TEXTS.handoffError));
       // Only the class and code of the error, never its message (section 9).
       expect(error).toHaveBeenCalledWith('chat bot failed: handed to a person', {
         conversationId: (await conversationOf()).id,

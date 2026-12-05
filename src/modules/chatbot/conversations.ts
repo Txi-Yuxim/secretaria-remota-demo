@@ -18,6 +18,7 @@ import {
   failureOutcome,
   isEmergency,
   runBot,
+  TEXTS,
   type BotContext,
   type BotOutcome,
   type ChatConfig,
@@ -175,6 +176,32 @@ export interface ReceiveResult {
 }
 
 /**
+ * The bot's answers, with the "not an emergency channel" notice (SAMU 192, CVV 188) after the
+ * first answer the bot ever gives in the conversation. Not after the emergency text, which says
+ * it already, and not twice when the answer is the menu, which carries it.
+ */
+async function withFirstAnswerNotice(
+  conversationId: string,
+  outcome: BotOutcome,
+  tx: DbOrTx,
+): Promise<string[]> {
+  const { replies } = outcome;
+  if (replies.length === 0 || outcome.handoff === 'emergency') return replies;
+  if (replies.some((r) => r.includes(TEXTS.notEmergencyChannel))) return replies;
+  const [earlier] = await tx
+    .select({ id: conversationMessages.id })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.author, 'bot'),
+      ),
+    )
+    .limit(1);
+  return earlier ? replies : [...replies, TEXTS.notEmergencyChannel];
+}
+
+/**
  * The bot in a savepoint: if it fails, what it did is undone (its events too), the patient's
  * message stays stored, and a person takes over (reason `error`). The log keeps only the error's
  * class and code (section 9).
@@ -248,7 +275,8 @@ export async function receiveMessage(
         });
     let state = conversation.state;
     if (outcome.handoff) state = await openHandoff(conversation, outcome.handoff, ctx.now, tx);
-    for (const body of outcome.replies) {
+    const replies = await withFirstAnswerNotice(conversation.id, outcome, tx);
+    for (const body of replies) {
       await tx
         .insert(conversationMessages)
         .values({ conversationId: conversation.id, author: 'bot', body, createdAt: ctx.now });
@@ -265,7 +293,7 @@ export async function receiveMessage(
         updatedAt: new Date(),
       })
       .where(eq(conversations.id, conversation.id));
-    return { conversationId: conversation.id, duplicate: false, replies: outcome.replies };
+    return { conversationId: conversation.id, duplicate: false, replies };
   });
   await deferred.flush().catch((error) => {
     logger.error('domain event handler failed', { event: 'chat', error });

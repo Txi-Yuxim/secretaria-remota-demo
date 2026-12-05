@@ -109,12 +109,19 @@ const BOOK_WORDS = ['marcar', 'agendar', 'agendamento', 'nova consulta'];
 
 // --- Fixed texts -------------------------------------------------------------------------
 
+const NOT_EMERGENCY_CHANNEL =
+  'Este canal não substitui atendimento de emergência. Em uma emergência, ligue para o SAMU (192). ' +
+  'Se precisar conversar com alguém agora, ligue para o CVV (188).';
+
 export const TEXTS = {
   menu: (who: string) =>
     `Olá! Este é o atendimento automático do consultório de ${who}. Responda com o número:\n` +
     '1. Marcar consulta\n2. Remarcar consulta\n3. Cancelar consulta\n4. Dúvidas frequentes\n' +
     '5. Falar com uma pessoa\n\n' +
-    'Não respondo perguntas sobre saúde: para isso, peça para falar com uma pessoa.',
+    'Não respondo perguntas sobre saúde: para isso, peça para falar com uma pessoa.\n\n' +
+    NOT_EMERGENCY_CHANNEL,
+  /** In the menu and in the bot's first answer of each conversation (rule 4). */
+  notEmergencyChannel: NOT_EMERGENCY_CHANNEL,
   notUnderstood: 'Desculpe, não entendi.',
   menuHint: 'Digite MENU para ver as opções.',
   handoffRequested:
