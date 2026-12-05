@@ -354,10 +354,36 @@ describe('never clinical guidance (rule 3)', () => {
     'Estou com febre desde ontem, o que faço?',
     'Quanto custa o exame?',
     'Saiu o resultado, está tudo bem?',
+    'Preciso levar meus remédios no dia?',
+    'Posso tomar dipirona antes da consulta online?',
+    'tô com dores',
+    'Quais exames devo fazer?',
   ])('hands "%s" to a person without trying the FAQ', async (text) => {
     const { replies } = await say(text);
     expect(replies).toEqual([TEXTS.handoffClinical]);
     expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it('does not answer an FAQ when the message asks "posso", "devo" or "tomar" beyond its question', async () => {
+    const { replies } = await say('Posso comer antes da consulta online?');
+    expect(replies).toEqual([TEXTS.handoffClinical]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it('still answers an FAQ whose approved question has the same word', async () => {
+    await createFaqEntry(
+      {
+        question: 'Posso levar acompanhante?',
+        keywords: ['acompanhante'],
+        answer: 'Resposta de teste sobre acompanhante.',
+        active: true,
+        position: 9,
+      },
+      system,
+    );
+    expect((await say('posso vir com acompanhante?')).replies[0]).toBe(
+      'Resposta de teste sobre acompanhante.',
+    );
   });
 
   it('a question nobody approved an answer for is never answered with one', async () => {

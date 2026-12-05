@@ -22,6 +22,15 @@ describe('keyword matching', () => {
     expect(matchesAny('estou com dor', ['dor'])).toBe(true);
   });
 
+  it('a keyword ending in * matches the start of a word, still from the start of the word', () => {
+    expect(matchesAny('Preciso levar meus remédios?', ['remedi*'])).toBe(true);
+    expect(matchesAny('tem que fazer EXAMES', ['exame*'])).toBe(true);
+    expect(matchesAny('efeitos colaterais', ['efeitos colat*'])).toBe(true);
+    expect(matchesAny('premedicação', ['medica*'])).toBe(false);
+    expect(matchesAny('remédios', ['remedio'])).toBe(false);
+    expect(parseKeywordList('remedi*\nremedi\nRemedi *')).toEqual(['remedi*', 'remedi']);
+  });
+
   it('reads menu numbers, yes and no', () => {
     expect(['1', ' 2. ', '3)', '10'].map(choiceNumber)).toEqual([1, 2, 3, 10]);
     expect(['1 consulta', 'um', ''].map(choiceNumber)).toEqual([null, null, null]);
@@ -77,6 +86,20 @@ describe('chatbot settings', () => {
         emergencyText: 'Ligue 192.',
       }),
     ).toMatchObject({ ok: false });
+  });
+
+  it('cannot be switched on without words that go straight to a person (rule 3)', () => {
+    const noHuman = { ...DEMO_CHATBOT_SETTINGS, humanKeywords: [] };
+    expect(chatbotSettingsSchema.safeParse(noHuman).success).toBe(false);
+    expect(chatbotSettingsSchema.safeParse({ ...noHuman, enabled: false }).success).toBe(true);
+    expect(
+      parseChatbotSettingsForm({
+        enabled: 'on',
+        emergencyKeywords: 'dor no peito',
+        emergencyText: 'Ligue 192.',
+        humanKeywords: '',
+      }),
+    ).toEqual({ ok: false, error: expect.stringContaining('vão direto para uma pessoa') });
   });
 
   it('reads the form', () => {

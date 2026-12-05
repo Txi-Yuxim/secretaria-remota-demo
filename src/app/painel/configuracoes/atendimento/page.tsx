@@ -83,7 +83,8 @@ export default async function ChatbotSettingsPage() {
           />
           <span className={ui.hint}>
             Perguntas sobre remédios, sintomas ou exames: o robô não tenta responder e chama a
-            equipe.
+            equipe. Obrigatório para ligar o atendimento automático. Um * no fim vale para o começo
+            da palavra: remédio* também pega remédios.
           </span>
         </label>
       </ActionForm>

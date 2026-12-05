@@ -1,7 +1,8 @@
 /**
  * Plain keyword matching, no generative AI (CLAUDE.md, section 8). Text and keywords are compared
  * without accents, case or punctuation, as whole words: "dor" matches "estou com dor" but not
- * "Maria das Dores", and "marcar" never matches "remarcar".
+ * "Maria das Dores", and "marcar" never matches "remarcar". A keyword ending in `*` matches the
+ * start of a word: "remedi*" matches "remédio" and "remédios".
  */
 
 /** Lower case, no accents, words separated by single spaces. */
@@ -14,11 +15,28 @@ export function normalizeText(text: string): string {
     .trim();
 }
 
-/** Whether `keyword` (a word or a phrase) appears in `normalized` as whole words. */
+const PREFIX_MARK = /\*\s*$/;
+
+/** Whether a keyword ends in `*`: its last word then matches the start of a word. */
+export function isPrefixKeyword(keyword: string): boolean {
+  return PREFIX_MARK.test(keyword);
+}
+
+/** The keyword as compared: normalized, with a final `*` kept (two lists agree on repeats). */
+export function keywordKey(keyword: string): string {
+  const key = normalizeText(keyword.replace(PREFIX_MARK, ''));
+  return key && isPrefixKeyword(keyword) ? `${key}*` : key;
+}
+
+/**
+ * Whether `keyword` (a word or a phrase) appears in `normalized` as whole words. A keyword
+ * ending in `*` ("remedi*") also matches longer words that start with it ("remédios"), still
+ * from the start of a word ("premedicação" does not match "medica*").
+ */
 export function containsKeyword(normalized: string, keyword: string): boolean {
-  const key = normalizeText(keyword);
+  const key = normalizeText(keyword.replace(PREFIX_MARK, ''));
   if (!key) return false;
-  return ` ${normalized} `.includes(` ${key} `);
+  return ` ${normalized} `.includes(isPrefixKeyword(keyword) ? ` ${key}` : ` ${key} `);
 }
 
 /** The keywords of `keywords` found in `text`. */
@@ -56,8 +74,11 @@ export function parseKeywordList(input: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of input.split(/[\n,;]/)) {
-    const keyword = raw.trim().replace(/\s+/g, ' ');
-    const key = normalizeText(keyword);
+    const keyword = raw
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/\s*\*$/, '*');
+    const key = keywordKey(keyword);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     result.push(keyword);

@@ -33,7 +33,15 @@ import {
 import { listFaqEntries, matchFaq } from './faq';
 import type { HandoffReason } from './schema';
 import type { ChatbotSettings } from './settings';
-import { choiceNumber, isNo, isYes, matchesAny, normalizeText } from './text';
+import {
+  choiceNumber,
+  containsKeyword,
+  isNo,
+  isYes,
+  matchedKeywords,
+  matchesAny,
+  normalizeText,
+} from './text';
 
 /**
  * The chatbot (CLAUDE.md, rules 3 to 5 and section 8): a menu and keywords, no generative AI.
@@ -565,6 +573,35 @@ function isMenuCommand(text: string): boolean {
  * cancel through the booking module (same rules as the public page and the secure link), all in
  * the caller's transaction.
  */
+/**
+ * Words of a request for advice ("posso comer antes?", "devo parar?"). An FAQ answer only fits
+ * such a message if its approved question has the same word; otherwise a person answers, so an
+ * approved text never reads as advice it was not written for (rule 3).
+ */
+const ADVICE_WORDS = [
+  'posso',
+  'podemos',
+  'devo',
+  'deve',
+  'devemos',
+  'preciso',
+  'precisa',
+  'tomar',
+  'tomo',
+  'tomando',
+  'parar',
+  'suspender',
+  'normal',
+  'grave',
+  'perigoso',
+  'faz mal',
+];
+
+function asksBeyond(text: string, faq: { question: string; keywords: string[] }): boolean {
+  const approved = normalizeText([faq.question, ...faq.keywords].join(' '));
+  return matchedKeywords(text, ADVICE_WORDS).some((word) => !containsKeyword(approved, word));
+}
+
 /** Whether the message carries an emergency keyword (rule 4). */
 export function isEmergency(text: string, settings: ChatbotSettings): boolean {
   return settings.emergencyKeywords.length > 0 && matchesAny(text, settings.emergencyKeywords);
@@ -624,8 +661,9 @@ export async function runBot(
   if (matchesAny(text, RESCHEDULE_WORDS)) return startChange('reschedule', ctx);
   if (matchesAny(text, CANCEL_WORDS)) return startChange('cancel', ctx);
   if (matchesAny(text, BOOK_WORDS)) return startBooking(ctx);
-  // 8. An approved answer.
+  // 8. An approved answer, unless the message asks for advice its question does not ask.
   const faq = matchFaq(text, await activeFaqs(ctx));
+  if (faq && asksBeyond(text, faq)) return handoff('clinical', [TEXTS.handoffClinical]);
   if (faq) return said([faq.answer, TEXTS.menuHint], null);
 
   // 9. Not understood. Twice in a row: a person takes over (section 8).

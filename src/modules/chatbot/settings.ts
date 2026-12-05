@@ -35,6 +35,9 @@ export const chatbotSettingsSchema = z
   })
   .refine((s) => !s.enabled || (s.emergencyText !== '' && s.emergencyKeywords.length > 0), {
     message: 'enabled requires the emergency text and keywords',
+  })
+  .refine((s) => !s.enabled || s.humanKeywords.length > 0, {
+    message: 'enabled requires words that go straight to a person',
   });
 
 export type ChatbotSettings = z.infer<typeof chatbotSettingsSchema>;
@@ -110,6 +113,13 @@ export function parseChatbotSettingsForm(
       ok: false,
       error:
         'Para ligar o atendimento automático, preencha o texto de urgência e ao menos uma palavra de urgência.',
+    };
+  }
+  if (enabled && humanKeywords.length === 0) {
+    return {
+      ok: false,
+      error:
+        'Para ligar o atendimento automático, preencha ao menos uma das palavras que vão direto para uma pessoa (remédio*, dor, exame*...).',
     };
   }
   return {
