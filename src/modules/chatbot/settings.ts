@@ -4,6 +4,7 @@ import { recordAudit, type AuditActor } from '@/modules/audit/audit';
 import { settings } from '@/modules/settings/schema';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
+import { containsRealContactData, DEMO_TEXT_ERROR } from '@/shared/demo/guards';
 import { logger } from '@/shared/logger';
 import { parseKeywordList } from './text';
 
@@ -120,9 +121,13 @@ export function keywordsToText(list: readonly string[]): string {
   return list.join('\n');
 }
 
-/** The settings form, with pt-BR messages. Pure. */
+/**
+ * The settings form, with pt-BR messages. Pure. In the demo, nothing that looks like real contact
+ * data in the text or in either keyword list (CLAUDE.md rule 9).
+ */
 export function parseChatbotSettingsForm(
   fields: Record<string, string | undefined>,
+  options: { demoMode: boolean },
 ): { ok: true; value: ChatbotSettings } | { ok: false; error: string } {
   const emergencyKeywords = parseKeywordList(fields.emergencyKeywords ?? '');
   const humanKeywords = parseKeywordList(fields.humanKeywords ?? '');
@@ -145,6 +150,12 @@ export function parseChatbotSettingsForm(
       ok: false,
       error: `Texto de urgência com no máximo ${EMERGENCY_TEXT_MAX} caracteres.`,
     };
+  }
+  if (
+    options.demoMode &&
+    [emergencyText, ...emergencyKeywords, ...humanKeywords].some(containsRealContactData)
+  ) {
+    return { ok: false, error: DEMO_TEXT_ERROR };
   }
   if (emergencyKeywords.length > 0 && emergencyText === '') {
     return {

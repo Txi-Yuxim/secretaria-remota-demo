@@ -4,7 +4,6 @@ import { refresh } from 'next/cache';
 import { requireUser } from '@/modules/auth/next';
 import { parseChatbotSettingsForm, saveChatbotSettings } from '@/modules/chatbot/settings';
 import { getConfig } from '@/shared/config/env';
-import { containsRealContactData, DEMO_TEXT_ERROR } from '@/shared/demo/guards';
 import { actorOf, formFields, OWNER_ROLES, type FormState } from '../../_lib/context';
 import { panelActionLimited, RATE_LIMITED } from '../../_lib/rate-limit';
 
@@ -16,11 +15,8 @@ export async function saveChatbotSettingsAction(
   const user = await requireUser(OWNER_ROLES);
   if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
-  const parsed = parseChatbotSettingsForm(fields);
+  const parsed = parseChatbotSettingsForm(fields, { demoMode: getConfig().demoMode });
   if (!parsed.ok) return { error: parsed.error };
-  if (getConfig().demoMode && containsRealContactData(parsed.value.emergencyText)) {
-    return { error: DEMO_TEXT_ERROR };
-  }
   await saveChatbotSettings(parsed.value, actorOf(user));
   refresh();
   return { ok: true, message: 'Atendimento automático salvo. Vale a partir da próxima mensagem.' };

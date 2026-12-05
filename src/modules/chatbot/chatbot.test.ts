@@ -7,7 +7,12 @@ import {
   DEFAULT_CHATBOT_SETTINGS,
   parseChatbotSettingsForm,
 } from './settings';
+import { DEMO_TEXT_ERROR } from '@/shared/demo/guards';
 import { choiceNumber, isNo, isYes, matchesAny, normalizeText, parseKeywordList } from './text';
+
+/** The settings form outside the demo. */
+const parseForm = (fields: Record<string, string | undefined>) =>
+  parseChatbotSettingsForm(fields, { demoMode: false });
 
 describe('keyword matching', () => {
   it('ignores accents, case and punctuation', () => {
@@ -73,14 +78,14 @@ describe('chatbot settings', () => {
   it('cannot be switched on without the emergency text and keywords', () => {
     expect(chatbotSettingsSchema.safeParse({ enabled: true }).success).toBe(false);
     expect(
-      parseChatbotSettingsForm({
+      parseForm({
         enabled: 'on',
         emergencyKeywords: 'dor no peito',
         emergencyText: '',
       }),
     ).toEqual({ ok: false, error: expect.stringContaining('texto de urgência') });
     expect(
-      parseChatbotSettingsForm({
+      parseForm({
         enabled: 'on',
         emergencyKeywords: '',
         emergencyText: 'Ligue 192.',
@@ -91,9 +96,10 @@ describe('chatbot settings', () => {
   it('need the emergency text whenever there are emergency keywords, even switched off', () => {
     const noText = { enabled: false, emergencyKeywords: ['dor no peito'], emergencyText: '' };
     expect(chatbotSettingsSchema.safeParse(noText).success).toBe(false);
-    expect(
-      parseChatbotSettingsForm({ emergencyKeywords: 'dor no peito', emergencyText: '' }),
-    ).toEqual({ ok: false, error: expect.stringContaining('texto de urgência') });
+    expect(parseForm({ emergencyKeywords: 'dor no peito', emergencyText: '' })).toEqual({
+      ok: false,
+      error: expect.stringContaining('texto de urgência'),
+    });
   });
 
   it('cannot be switched on without words that go straight to a person (rule 3)', () => {
@@ -101,7 +107,7 @@ describe('chatbot settings', () => {
     expect(chatbotSettingsSchema.safeParse(noHuman).success).toBe(false);
     expect(chatbotSettingsSchema.safeParse({ ...noHuman, enabled: false }).success).toBe(true);
     expect(
-      parseChatbotSettingsForm({
+      parseForm({
         enabled: 'on',
         emergencyKeywords: 'dor no peito',
         emergencyText: 'Ligue 192.',
@@ -112,7 +118,7 @@ describe('chatbot settings', () => {
 
   it('reads the form', () => {
     expect(
-      parseChatbotSettingsForm({
+      parseForm({
         enabled: 'on',
         emergencyKeywords: 'dor no peito\nfalta de ar',
         emergencyText: '  Ligue 192.  ',
@@ -127,15 +133,33 @@ describe('chatbot settings', () => {
         humanKeywords: ['remédio', 'dose'],
       },
     });
-    expect(parseChatbotSettingsForm({})).toEqual({ ok: true, value: DEFAULT_CHATBOT_SETTINGS });
+    expect(parseForm({})).toEqual({ ok: true, value: DEFAULT_CHATBOT_SETTINGS });
+  });
+
+  it.each([
+    ['the emergency text', { emergencyText: 'Ligue 192 ou (11) 91234-5678.' }],
+    ['an emergency keyword', { emergencyKeywords: 'dor no peito\nligar 11 91234-5678' }],
+    ['a word that goes to a person', { humanKeywords: 'remédio*\nfulano@gmail.com' }],
+  ])('refuses real contact data in %s, only in the demo (item 10)', (_l, change) => {
+    const fields = {
+      emergencyKeywords: 'dor no peito',
+      emergencyText: 'Ligue 192.',
+      humanKeywords: 'remédio*',
+      ...change,
+    };
+    expect(parseChatbotSettingsForm(fields, { demoMode: true })).toEqual({
+      ok: false,
+      error: DEMO_TEXT_ERROR,
+    });
+    expect(parseChatbotSettingsForm(fields, { demoMode: false })).toMatchObject({ ok: true });
   });
 
   it('refuses texts and lists that are too long', () => {
-    expect(parseChatbotSettingsForm({ emergencyText: 'a'.repeat(601) })).toMatchObject({
+    expect(parseForm({ emergencyText: 'a'.repeat(601) })).toMatchObject({
       ok: false,
     });
     const many = Array.from({ length: 61 }, (_, i) => `palavra${i}`).join('\n');
-    expect(parseChatbotSettingsForm({ humanKeywords: many })).toMatchObject({ ok: false });
+    expect(parseForm({ humanKeywords: many })).toMatchObject({ ok: false });
   });
 
   it('demo example settings are valid and mention SAMU 192 and CVV 188', () => {
