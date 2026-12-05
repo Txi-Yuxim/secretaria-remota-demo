@@ -39,6 +39,61 @@ export function containsKeyword(normalized: string, keyword: string): boolean {
   return ` ${normalized} `.includes(isPrefixKeyword(keyword) ? ` ${key}` : ` ${key} `);
 }
 
+/**
+ * Whether `a` and `b` differ by at most one typo: one letter changed, added, removed, or two
+ * neighbours swapped.
+ */
+export function withinOneTypo(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const restA = a.slice(i);
+  const restB = b.slice(i);
+  if (a.length === b.length) {
+    return (
+      restA.slice(1) === restB.slice(1) ||
+      (restA[0] === restB[1] && restA[1] === restB[0] && restA.slice(2) === restB.slice(2))
+    );
+  }
+  return a.length > b.length ? restA.slice(1) === restB : restA === restB.slice(1);
+}
+
+/** Shortest word an emergency keyword word matches as the start of a longer word. */
+const EMERGENCY_PREFIX_MIN = 3;
+/** Shortest word an emergency keyword word matches with one typo. */
+const EMERGENCY_TYPO_MIN = 5;
+
+/** One word of an emergency keyword against one word of the message. */
+function emergencyWordMatches(key: string, word: string): boolean {
+  if (word === key) return true;
+  if (key.length >= EMERGENCY_PREFIX_MIN && word.startsWith(key)) return true;
+  if (key.length < EMERGENCY_TYPO_MIN) return false;
+  // One typo in the word itself, or in its start when the word goes on ("desmaio" ~ "desmaiei").
+  for (let n = key.length - 1; n <= key.length + 1 && n <= word.length; n++) {
+    if (withinOneTypo(key, word.slice(0, n))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether any emergency keyword is in `text`. Wider than `matchesAny`, only for emergencies
+ * (rule 4): each word of a keyword also matches longer words that start with it (3 letters or
+ * more: "desmai" in "desmaiei") and, from 5 letters, with one typo ("peto", "pieto" for
+ * "peito"). A missed emergency costs more than a false alarm, which only calls a person.
+ */
+export function matchesEmergency(text: string, keywords: readonly string[]): boolean {
+  const words = normalizeText(text).split(' ');
+  return keywords.some((keyword) => {
+    const keys = normalizeText(keyword.replace(PREFIX_MARK, '')).split(' ').filter(Boolean);
+    if (keys.length === 0) return false;
+    for (let start = 0; start + keys.length <= words.length; start++) {
+      if (keys.every((key, j) => emergencyWordMatches(key, words[start + j]!))) return true;
+    }
+    return false;
+  });
+}
+
 /** The keywords of `keywords` found in `text`. */
 export function matchedKeywords(text: string, keywords: readonly string[]): string[] {
   const normalized = normalizeText(text);

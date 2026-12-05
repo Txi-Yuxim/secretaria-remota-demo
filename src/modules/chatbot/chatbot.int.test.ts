@@ -225,14 +225,17 @@ describe('emergency (rule 4)', () => {
     expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
   });
 
-  it('matches without accents or case, as whole words', async () => {
+  it('matches without accents or case, by the start of the word and with one typo', async () => {
     expect((await say('nao consigo respirar')).replies).toEqual([
       DEMO_CHATBOT_SETTINGS.emergencyText,
     ]);
-    // "Urgências" is not the keyword "urgência".
-    expect((await say('Vocês atendem urgências?', OTHER_PHONE)).replies[0]).not.toBe(
+    // Wider on purpose: a false alarm only calls a person; a missed emergency is worse.
+    expect((await say('Vocês atendem urgências?', OTHER_PHONE)).replies).toEqual([
       DEMO_CHATBOT_SETTINGS.emergencyText,
-    );
+    ]);
+    expect((await say('DOR NO PIETO', '+5500900000003')).replies).toEqual([
+      DEMO_CHATBOT_SETTINGS.emergencyText,
+    ]);
   });
 });
 

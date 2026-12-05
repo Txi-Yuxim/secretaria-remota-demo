@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFlow, TEXTS } from './bot';
+import { isEmergency, readFlow, TEXTS } from './bot';
 import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from './demo-content';
 import { matchFaq, parseFaqForm } from './faq';
 import {
@@ -192,5 +192,59 @@ describe('fixed bot texts', () => {
   it('a stored flow that no longer parses is dropped', () => {
     expect(readFlow({ step: 'book_day', typeId: 'x' })).toBeNull();
     expect(readFlow(null)).toBeNull();
+  });
+});
+
+describe('emergency detection (rule 4)', () => {
+  const emergency = (text: string) => isEmergency(text, DEMO_CHATBOT_SETTINGS);
+
+  it.each([
+    'Estou sangrando muito',
+    'acho que vou desmaiar',
+    'desmaiei agora há pouco',
+    'ele está tendo uma convulsao',
+    'SOCORRO',
+    'é urgente!!',
+    'tô com falta de ar',
+    'dor no peito',
+    'dores no peito desde cedo',
+    'dor no peto',
+    'dor no pieto',
+    'dôr no peitu',
+    'quero me suicidar',
+    'pensando em suicidio',
+    'nao consigo respirrar',
+    'emergencia',
+    'emergencias',
+  ])('fires on "%s"', (text) => {
+    expect(emergency(text)).toBe(true);
+  });
+
+  it.each([
+    'Bom dia, tudo bem?',
+    'Quero desmarcar minha consulta',
+    'Qual o endereço do consultório?',
+    'Meu nome é Maria das Dores',
+    'Pode ser na sexta às 10h?',
+    'Obrigada pela ajuda',
+    'O ar condicionado da sala funciona?',
+    'Vou levar meu filho junto',
+    'Consulta online ou presencial?',
+    'Queria saber o valor',
+    'Moro perto do consultório',
+    'Preciso de recibo para o convênio',
+    'Quero remarcar para depois do almoço',
+    'Sim, concordo',
+    'Faltam documentos?',
+  ])('does not fire on "%s"', (text) => {
+    expect(emergency(text)).toBe(false);
+  });
+
+  it('accepts one typo only in words of 5 letters or more', () => {
+    const settings = { ...DEMO_CHATBOT_SETTINGS, emergencyKeywords: ['dor no peito', 'ar'] };
+    expect(isEmergency('dor no peto', settings)).toBe(true);
+    expect(isEmergency('dor no pto', settings)).toBe(false);
+    expect(isEmergency('dar no peito', settings)).toBe(false);
+    expect(isEmergency('ai', settings)).toBe(false);
   });
 });

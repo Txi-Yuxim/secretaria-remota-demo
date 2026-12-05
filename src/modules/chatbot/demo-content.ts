@@ -9,21 +9,32 @@ import type { ChatbotSettings } from './settings';
 
 export const DEMO_CHATBOT_SETTINGS: ChatbotSettings = {
   enabled: true,
+  // Matched also as the start of a longer word and, from 5 letters, with one typo.
   emergencyKeywords: [
     'dor no peito',
+    'dor nu peito',
+    'dores no peito',
+    'aperto no peito',
     'falta de ar',
     'não consigo respirar',
     'desmaio',
     'desmaiou',
+    'desmaiar',
+    'desmaiei',
     'convulsão',
+    'convulsionando',
     'sangramento',
+    'sangrando',
     'overdose',
     'suicídio',
+    'suicidar',
     'me matar',
     'quero morrer',
     'tirar minha vida',
+    'socorro',
     'emergência',
     'urgência',
+    'urgente',
   ],
   emergencyText:
     'Texto de exemplo da demonstração. Este canal não atende urgências. Se for uma emergência, ' +

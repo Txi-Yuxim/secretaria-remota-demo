@@ -40,6 +40,7 @@ import {
   isYes,
   matchedKeywords,
   matchesAny,
+  matchesEmergency,
   normalizeText,
 } from './text';
 
@@ -604,7 +605,9 @@ function asksBeyond(text: string, faq: { question: string; keywords: string[] })
 
 /** Whether the message carries an emergency keyword (rule 4). */
 export function isEmergency(text: string, settings: ChatbotSettings): boolean {
-  return settings.emergencyKeywords.length > 0 && matchesAny(text, settings.emergencyKeywords);
+  return (
+    settings.emergencyKeywords.length > 0 && matchesEmergency(text, settings.emergencyKeywords)
+  );
 }
 
 /** The fixed emergency text and an immediate alert, whoever has the chat (rule 4). */
