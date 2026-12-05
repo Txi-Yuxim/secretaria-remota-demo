@@ -537,12 +537,15 @@ describe('agendar, remarcar, cancelar through the agenda module', () => {
     },
   );
 
-  it.each(['Concordo!', 'sim.', 'Sim, concordo'])('takes "%s" as consent (item 11)', async (yes) => {
-    await atNameStep();
-    await say('Paciente Teste');
-    expect((await say(yes)).replies[0]).toMatch(/^Pronto! Consulta marcada/);
-    expect(await getDb().select().from(consents)).toHaveLength(1);
-  });
+  it.each(['Concordo!', 'sim.', 'Sim, concordo'])(
+    'takes "%s" as consent (item 11)',
+    async (yes) => {
+      await atNameStep();
+      await say('Paciente Teste');
+      expect((await say(yes)).replies[0]).toMatch(/^Pronto! Consulta marcada/);
+      expect(await getDb().select().from(consents)).toHaveLength(1);
+    },
+  );
 
   it('saying no to the consent books nothing', async () => {
     await say('1');
