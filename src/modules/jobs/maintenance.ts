@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt, or } from 'drizzle-orm';
 import { sessions } from '@/modules/auth/schema';
+import { clearIdleFlows } from '@/modules/chatbot/conversations';
 import type { AppConfig } from '@/shared/config/env';
 import type { DbOrTx } from '@/shared/db/types';
 import { enqueueJob, type JobHandlers } from '@/shared/jobs/queue';
@@ -77,8 +78,10 @@ export async function ensureDailyCleanup(now: Date, systemNow: Date, db: DbOrTx)
 
 export function maintenanceHandlers(config: MaintenanceConfig): JobHandlers {
   return {
-    async [CLEANUP_JOB](_job, { tx, systemNow }) {
+    async [CLEANUP_JOB](_job, { tx, now, systemNow }) {
       await cleanup(systemNow, config, tx);
+      // Chat flows live in business time, like the conversations.
+      await clearIdleFlows(now, tx);
     },
   };
 }

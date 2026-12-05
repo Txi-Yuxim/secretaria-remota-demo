@@ -15,6 +15,7 @@ import { logger } from '@/shared/logger';
 import { TEXTS } from './bot';
 import {
   ChatError,
+  clearIdleFlows,
   MESSAGE_MAX,
   getConversation,
   getInboxAlerts,
@@ -472,6 +473,55 @@ describe('agendar, remarcar, cancelar through the agenda module', () => {
     expect(booked!.a).toMatchObject({ source: 'public', serviceTypeId: (await firstType()).id });
     expect(await getDb().select().from(consents)).toHaveLength(1);
     expect((await conversationOf()).flow).toBeNull();
+  });
+
+  async function atNameStep() {
+    await say('1');
+    await say('1');
+    await say('1');
+    expect((await say('1')).replies).toEqual([TEXTS.askName]);
+  }
+
+  it.each(['Maria', 'quero saber se é grave?', 'Ana 2', 'Ana @ Souza'])(
+    'asks the name again for "%s": two or more words, letters only (item 9)',
+    async (name) => {
+      await atNameStep();
+      const { replies } = await say(name);
+      expect(replies[0]).toBe(TEXTS.notUnderstood);
+      expect(replies[1]).toBe(TEXTS.askName);
+      expect((await conversationOf()).flow).toMatchObject({ step: 'book_name' });
+    },
+  );
+
+  it('accepts a name with accents, an apostrophe and a hyphen', async () => {
+    await atNameStep();
+    const { replies } = await say('Maria D\x27Ávila Souza-Lima');
+    expect(replies[0]).toContain('Texto fictício de demonstração');
+  });
+
+  it('at the name step, a health question still goes to a person', async () => {
+    await atNameStep();
+    expect((await say('Posso tomar remédio antes?')).replies).toEqual([TEXTS.handoffClinical]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it('drops a flow left idle for more than 30 minutes (item 9)', async () => {
+    await say('1');
+    await say('1');
+    expect((await conversationOf()).flow).toMatchObject({ step: 'book_day' });
+    // Within 30 minutes the step goes on; after that "2" is the menu again (remarcar).
+    const later = new Date(now.getTime() + 31 * 60_000);
+    expect((await say('2', PHONE, later)).replies).toEqual([TEXTS.noAppointments]);
+  });
+
+  it('the daily cleanup erases flows idle for more than 30 minutes, which may hold a name', async () => {
+    await atNameStep();
+    await say('Paciente Teste');
+    await say('oi', OTHER_PHONE);
+    await say('1', OTHER_PHONE, new Date(now.getTime() + 30 * 60_000));
+    expect(await clearIdleFlows(new Date(now.getTime() + 31 * 60_000))).toBe(1);
+    expect((await conversationOf()).flow).toBeNull();
+    expect((await conversationOf(OTHER_PHONE)).flow).not.toBeNull();
   });
 
   it('saying no to the consent books nothing', async () => {

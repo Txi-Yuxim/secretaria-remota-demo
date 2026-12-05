@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { recordAudit, recordViewAudit, type AuditActor } from '@/modules/audit/audit';
 import { users } from '@/modules/auth/schema';
 import { patients } from '@/modules/patients/schema';
@@ -16,6 +16,7 @@ import { describeErrorSafely, logger } from '@/shared/logger';
 import {
   emergencyOutcome,
   failureOutcome,
+  FLOW_IDLE_MS,
   isEmergency,
   runBot,
   TEXTS,
@@ -173,6 +174,25 @@ export interface ReceiveResult {
   /** The same message id was already received: nothing was done again. */
   duplicate: boolean;
   replies: string[];
+}
+
+/**
+ * Erases the bot flows left idle for more than FLOW_IDLE_MS (business time): the next message
+ * would drop them anyway, and a flow may hold a patient's name. Run by the daily cleanup.
+ * Returns how many were erased.
+ */
+export async function clearIdleFlows(now: Date, db: DbOrTx = getDb()): Promise<number> {
+  const cleared = await db
+    .update(conversations)
+    .set({ flow: null, updatedAt: new Date() })
+    .where(
+      and(
+        isNotNull(conversations.flow),
+        lt(conversations.lastInboundAt, new Date(now.getTime() - FLOW_IDLE_MS)),
+      ),
+    )
+    .returning({ id: conversations.id });
+  return cleared.length;
 }
 
 /**

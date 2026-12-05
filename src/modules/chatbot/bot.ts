@@ -74,6 +74,25 @@ export interface BotState {
   state: 'bot' | 'waiting_human' | 'human';
   flow: unknown;
   missCount: number;
+  /** The patient's last message before this one: a flow idle for too long is dropped. */
+  lastInboundAt: Date | null;
+}
+
+/** A flow left without an answer this long is dropped: the next message starts over. */
+export const FLOW_IDLE_MS = 30 * 60_000;
+
+/** Whether a flow stopped this long ago no longer holds (the patient may not remember it). */
+export function flowIsIdle(lastInboundAt: Date | null, now: Date): boolean {
+  return !lastInboundAt || now.getTime() - lastInboundAt.getTime() > FLOW_IDLE_MS;
+}
+
+/** One word of a name: letters, maybe joined by an apostrophe or a hyphen (D'Ávila, Souza-Lima). */
+const NAME_WORD = /^\p{L}+(?:['’-]\p{L}+)*$/u;
+
+/** A name: two or more words of letters only (no digits, no question, no other data). */
+export function isPersonName(name: string): boolean {
+  const words = name.split(' ');
+  return words.length >= 2 && words.every((w) => NAME_WORD.test(w));
 }
 
 export interface BotOutcome {
@@ -529,8 +548,8 @@ async function continueFlow(flow: Flow, text: string, ctx: BotContext): Promise<
     }
     case 'book_name': {
       const name = text.trim().replace(/\s+/g, ' ');
-      // Not a name (e.g. digits): not understood, and the question is asked again.
-      if (name.length < 2 || name.length > 120 || /\d/.test(name)) return null;
+      // Not a name (one word, digits, a question): not understood, and the question again.
+      if (name.length > 120 || !isPersonName(name)) return null;
       const consent = currentBookingConsent(ctx.config);
       if (!consent) return said([TEXTS.bookClosed], null);
       const next: Flow = {
@@ -633,7 +652,7 @@ export async function runBot(
   ctx: BotContext,
 ): Promise<BotOutcome> {
   const { settings } = ctx;
-  const flow = readFlow(current.flow);
+  const flow = flowIsIdle(current.lastInboundAt, ctx.now) ? null : readFlow(current.flow);
 
   // 1. Risk: the fixed text and an immediate alert, whoever has the chat (rule 4).
   if (isEmergency(text, settings)) return emergencyOutcome(settings);
