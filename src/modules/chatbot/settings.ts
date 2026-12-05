@@ -4,6 +4,7 @@ import { recordAudit, type AuditActor } from '@/modules/audit/audit';
 import { settings } from '@/modules/settings/schema';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
+import { logger } from '@/shared/logger';
 import { parseKeywordList } from './text';
 
 export const CHATBOT_SETTINGS_KEY = 'chatbot';
@@ -36,6 +37,10 @@ export const chatbotSettingsSchema = z
   .refine((s) => !s.enabled || (s.emergencyText !== '' && s.emergencyKeywords.length > 0), {
     message: 'enabled requires the emergency text and keywords',
   })
+  .refine((s) => s.emergencyKeywords.length === 0 || s.emergencyText !== '', {
+    message: 'emergency keywords require the emergency text, even switched off',
+    path: ['emergencyText'],
+  })
   .refine((s) => !s.enabled || s.humanKeywords.length > 0, {
     message: 'enabled requires words that go straight to a person',
   });
@@ -44,14 +49,47 @@ export type ChatbotSettings = z.infer<typeof chatbotSettingsSchema>;
 
 export const DEFAULT_CHATBOT_SETTINGS: ChatbotSettings = chatbotSettingsSchema.parse({});
 
-/** The stored settings. Missing or broken: the safe default (bot off). */
-export async function getChatbotSettings(db: DbOrTx = getDb()): Promise<ChatbotSettings> {
+export type ChatbotSettingsRead =
+  { status: 'ok'; settings: ChatbotSettings } | { status: 'missing' } | { status: 'invalid' };
+
+/**
+ * The stored settings as they are: saved and valid, never saved, or saved but no longer valid
+ * (a hand edit, a rule added later). An invalid value is logged (only the fields that failed,
+ * never their content): it is never replaced by the default in silence.
+ */
+export async function readChatbotSettings(db: DbOrTx = getDb()): Promise<ChatbotSettingsRead> {
   const [row] = await db
     .select({ value: settings.value })
     .from(settings)
     .where(eq(settings.key, CHATBOT_SETTINGS_KEY));
-  const parsed = chatbotSettingsSchema.safeParse(row?.value ?? {});
-  return parsed.success ? parsed.data : DEFAULT_CHATBOT_SETTINGS;
+  if (!row) return { status: 'missing' };
+  const parsed = chatbotSettingsSchema.safeParse(row.value);
+  if (parsed.success) return { status: 'ok', settings: parsed.data };
+  const issues = [...new Set(parsed.error.issues.map((i) => i.path.join('.') || '(root)'))];
+  logger.warn('chatbot settings discarded: invalid', { issues });
+  return { status: 'invalid' };
+}
+
+/**
+ * The settings the bot follows. Missing or invalid: the safe default, bot off, so every message
+ * goes straight to a person (the panel shows a notice, and WhatsApp refuses to start).
+ */
+export async function getChatbotSettings(db: DbOrTx = getDb()): Promise<ChatbotSettings> {
+  const read = await readChatbotSettings(db);
+  return read.status === 'ok' ? read.settings : DEFAULT_CHATBOT_SETTINGS;
+}
+
+/**
+ * Whether the emergency keywords and text are saved and valid (rule 4): `missing` when nothing
+ * or an empty list is saved. Needed before switching WhatsApp on (startup.ts).
+ */
+export async function getEmergencySetupStatus(
+  db: DbOrTx = getDb(),
+): Promise<'ok' | 'missing' | 'invalid'> {
+  const read = await readChatbotSettings(db);
+  if (read.status !== 'ok') return read.status;
+  const { emergencyKeywords, emergencyText } = read.settings;
+  return emergencyKeywords.length > 0 && emergencyText !== '' ? 'ok' : 'missing';
 }
 
 export async function saveChatbotSettings(
@@ -106,6 +144,13 @@ export function parseChatbotSettingsForm(
     return {
       ok: false,
       error: `Texto de urgência com no máximo ${EMERGENCY_TEXT_MAX} caracteres.`,
+    };
+  }
+  if (emergencyKeywords.length > 0 && emergencyText === '') {
+    return {
+      ok: false,
+      error:
+        'Preencha o texto de urgência: ele é obrigatório sempre que houver palavras de urgência, mesmo com o atendimento automático desligado.',
     };
   }
   if (enabled && (emergencyText === '' || emergencyKeywords.length === 0)) {

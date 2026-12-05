@@ -88,6 +88,14 @@ describe('chatbot settings', () => {
     ).toMatchObject({ ok: false });
   });
 
+  it('need the emergency text whenever there are emergency keywords, even switched off', () => {
+    const noText = { enabled: false, emergencyKeywords: ['dor no peito'], emergencyText: '' };
+    expect(chatbotSettingsSchema.safeParse(noText).success).toBe(false);
+    expect(
+      parseChatbotSettingsForm({ emergencyKeywords: 'dor no peito', emergencyText: '' }),
+    ).toEqual({ ok: false, error: expect.stringContaining('texto de urgência') });
+  });
+
   it('cannot be switched on without words that go straight to a person (rule 3)', () => {
     const noHuman = { ...DEMO_CHATBOT_SETTINGS, humanKeywords: [] };
     expect(chatbotSettingsSchema.safeParse(noHuman).success).toBe(false);

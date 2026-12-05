@@ -2,7 +2,8 @@ import { inArray } from 'drizzle-orm';
 import { DEMO_USER_EMAILS } from '@/modules/auth/demo-users';
 import { users } from '@/modules/auth/schema';
 import { isTwoFactorAvailable } from '@/modules/auth/two-factor';
-import { ConfigError, getConfig, type AppConfig } from './config/env';
+import { getEmergencySetupStatus } from '@/modules/chatbot/settings';
+import { ConfigError, getConfig, type AppConfig, type MessagingProviderName } from './config/env';
 import { decodeEncryptionKey, parseKeyRing } from './crypto';
 import { getDb } from './db/client';
 import type { DbOrTx } from './db/types';
@@ -62,20 +63,46 @@ export function startupProblems(
   return problems;
 }
 
-/** Checks that need the database. Outside DEMO_MODE, the fictitious users must not exist. */
+/** Providers that take patients' WhatsApp messages: the emergency answer must exist first. */
+const WHATSAPP_PROVIDERS: ReadonlySet<MessagingProviderName> = new Set([
+  'whatsapp-cloud',
+  'whatsapp-manual-link',
+]);
+
+/**
+ * Checks that need the database, read again at every start (app and worker). Outside DEMO_MODE,
+ * the fictitious users must not exist. With a WhatsApp provider, the emergency keywords and text
+ * must be saved and valid (rule 4): a missing, empty or invalid saved value refuses to start,
+ * never falls back to a default. Without WhatsApp the app starts, and the panel shows a notice.
+ */
 export async function databaseStartupProblems(
-  config: Pick<AppConfig, 'demoMode'>,
+  config: Pick<AppConfig, 'demoMode' | 'messagingProvider'>,
   db: DbOrTx,
 ): Promise<string[]> {
-  if (config.demoMode) return [];
-  const found = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(inArray(users.email, [...DEMO_USER_EMAILS]))
-    .limit(1);
-  return found.length > 0
-    ? ['Com DEMO_MODE=false não pode existir nenhum usuário fictício da demonstração no banco.']
-    : [];
+  const problems: string[] = [];
+  if (!config.demoMode) {
+    const found = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.email, [...DEMO_USER_EMAILS]))
+      .limit(1);
+    if (found.length > 0) {
+      problems.push(
+        'Com DEMO_MODE=false não pode existir nenhum usuário fictício da demonstração no banco.',
+      );
+    }
+  }
+  if (WHATSAPP_PROVIDERS.has(config.messagingProvider)) {
+    const status = await getEmergencySetupStatus(db);
+    if (status !== 'ok') {
+      problems.push(
+        `Com MESSAGING_PROVIDER=${config.messagingProvider}, as palavras e o texto de urgência precisam estar salvos antes ` +
+          `(Configurações → Atendimento automático). A configuração salva está ${status === 'invalid' ? 'inválida' : 'vazia ou incompleta'}. ` +
+          'Configure e confira com outro provedor de mensagens, e só depois ligue o WhatsApp.',
+      );
+    }
+  }
+  return problems;
 }
 
 /** Called once when the server starts (instrumentation.ts). Throws if anything is unsafe. */

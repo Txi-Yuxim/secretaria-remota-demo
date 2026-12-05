@@ -29,7 +29,13 @@ import {
 import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from './demo-content';
 import { createFaqEntry, deleteFaqEntry, listFaqEntries, updateFaqEntry } from './faq';
 import { conversationMessages, conversations, handoffs } from './schema';
-import { saveChatbotSettings } from './settings';
+import { settings as settingsTable } from '@/modules/settings/schema';
+import {
+  CHATBOT_SETTINGS_KEY,
+  getChatbotSettings,
+  getEmergencySetupStatus,
+  saveChatbotSettings,
+} from './settings';
 
 // Monday 2026-12-07, 09:00 in São Paulo. The seed opens Mon–Fri 08–12 and 14–18.
 const now = new Date('2026-12-07T12:00:00Z');
@@ -572,6 +578,45 @@ describe('a failure never swallows the message (item 4)', () => {
     const [body] = await storedPatientMessages();
     expect(body).toContain('dor no peito');
     expect(body).not.toMatch(/91234|5678|gmail/);
+  });
+});
+
+describe('emergency setup (item 3)', () => {
+  it('is complete in the demo seed', async () => {
+    expect(await getEmergencySetupStatus()).toBe('ok');
+  });
+
+  it('is missing with nothing saved: messages go straight to a person', async () => {
+    await getDb().delete(settingsTable).where(eq(settingsTable.key, CHATBOT_SETTINGS_KEY));
+    expect(await getEmergencySetupStatus()).toBe('missing');
+    expect((await say('qual o endereço?')).replies).toEqual([]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'bot_off', status: 'open' });
+  });
+
+  it('is missing with the keywords cleared', async () => {
+    await saveChatbotSettings(
+      { enabled: false, emergencyKeywords: [], emergencyText: '', humanKeywords: [] },
+      system,
+    );
+    expect(await getEmergencySetupStatus()).toBe('missing');
+  });
+
+  it('is invalid when the saved value no longer validates, which is logged, never silent', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      await getDb()
+        .update(settingsTable)
+        .set({ value: { ...DEMO_CHATBOT_SETTINGS, humanKeywords: 'remédio' } })
+        .where(eq(settingsTable.key, CHATBOT_SETTINGS_KEY));
+      expect(await getEmergencySetupStatus()).toBe('invalid');
+      // The bot falls back to off (everything to a person), and says so in the log.
+      expect((await getChatbotSettings()).enabled).toBe(false);
+      expect(warn).toHaveBeenCalledWith('chatbot settings discarded: invalid', {
+        issues: ['humanKeywords'],
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
