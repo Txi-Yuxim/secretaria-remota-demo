@@ -4,19 +4,14 @@ import { refresh } from 'next/cache';
 import { requireUser } from '@/modules/auth/next';
 import {
   CHAT_ERROR_MESSAGES,
-  ChatError,
   releaseConversation,
   replyAsTeam,
   takeConversation,
 } from '@/modules/chatbot/conversations';
 import { getConfig } from '@/shared/config/env';
+import { chatActionFailure } from '../_lib/action-errors';
 import { PANEL_ROLES, panelNow, uuidOrNull, type FormState } from '../_lib/context';
 import { panelActionLimited, RATE_LIMITED } from '../_lib/rate-limit';
-
-function failure(error: unknown): FormState {
-  if (error instanceof ChatError) return { error: CHAT_ERROR_MESSAGES[error.code] };
-  throw error;
-}
 
 /** The doctor or the secretary takes the conversation: the bot stops answering it (rule 5). */
 export async function takeConversationAction(
@@ -30,7 +25,7 @@ export async function takeConversationAction(
   try {
     await takeConversation(id, { actor: { type: 'user', userId: user.id }, now: await panelNow() });
   } catch (error) {
-    return failure(error);
+    return chatActionFailure('take', error);
   }
   refresh();
   return { ok: true, message: 'Conversa assumida. O atendimento automático parou de responder.' };
@@ -50,7 +45,7 @@ export async function releaseConversationAction(
       now: await panelNow(),
     });
   } catch (error) {
-    return failure(error);
+    return chatActionFailure('release', error);
   }
   refresh();
   return { ok: true, message: 'Conversa devolvida ao atendimento automático.' };
@@ -72,7 +67,7 @@ export async function replyConversationAction(
       demoMode: getConfig().demoMode,
     });
   } catch (error) {
-    return failure(error);
+    return chatActionFailure('reply', error);
   }
   refresh();
   return { ok: true, message: 'Resposta enviada.' };
