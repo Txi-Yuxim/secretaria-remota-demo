@@ -1,0 +1,1 @@
+ALTER TABLE "conversations" ADD COLUMN "last_emergency_at" timestamp with time zone;

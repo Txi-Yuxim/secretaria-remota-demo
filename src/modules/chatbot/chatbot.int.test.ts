@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { auditLog } from '@/modules/audit/schema';
 import { users } from '@/modules/auth/schema';
 import { consents, patients } from '@/modules/patients/schema';
 import { createPatient } from '@/modules/patients/service';
@@ -10,6 +11,7 @@ import { getConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
 import { seedDemo } from '@/shared/demo/seed';
 import { createEventBus } from '@/shared/events/bus';
+import { logger } from '@/shared/logger';
 import { TEXTS } from './bot';
 import {
   ChatError,
@@ -139,6 +141,87 @@ describe('emergency (rule 4)', () => {
     // Taking it again clears the alert.
     await takeConversation(c.id, team);
     expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+  });
+
+  it('alerts again on every new emergency, even after the team took an earlier one', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    const later = new Date(now.getTime() + 2 * 24 * 3_600_000);
+    try {
+      await say('dor no peito');
+      const c = await conversationOf();
+      await replyAsTeam(c.id, 'Estamos ligando para você.', { ...team, demoMode: true });
+      expect(await getInboxAlerts()).toEqual({ waiting: 0, emergencies: 0 });
+      expect((await conversationOf()).state).toBe('human');
+
+      const { replies } = await say('quero morrer', PHONE, later);
+      expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+      expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+      expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+      expect((await conversationOf()).state).toBe('waiting_human');
+      const audits = await getDb()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'conversation.handoff'), eq(auditLog.entityId, c.id)));
+      expect(audits.map((a) => a.metadata)).toEqual([
+        { reason: 'emergency' },
+        { reason: 'emergency' },
+      ]);
+      const emergencyLogs = warn.mock.calls.filter(([m]) => String(m).startsWith('chat emergency'));
+      expect(emergencyLogs).toHaveLength(2);
+      // When the latest one came in, for the inbox.
+      expect(c.lastEmergencyAt).toEqual(now);
+      expect((await conversationOf()).lastEmergencyAt).toEqual(later);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('records each emergency even while the earlier one is still waiting', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      await say('dor no peito');
+      await say('falta de ar');
+      expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+      const c = await conversationOf();
+      const audits = await getDb()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'conversation.handoff'), eq(auditLog.entityId, c.id)));
+      expect(audits).toHaveLength(2);
+      expect(warn.mock.calls.filter(([m]) => String(m).startsWith('chat emergency'))).toHaveLength(
+        2,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('turns any hand-off in progress into an open emergency, whatever its reason', async () => {
+    await say('quero falar com uma pessoa');
+    expect(await activeHandoff()).toMatchObject({ reason: 'requested', status: 'open' });
+    const c = await conversationOf();
+    await takeConversation(c.id, team);
+    expect(await activeHandoff()).toMatchObject({ reason: 'requested', status: 'taken' });
+    await say('dor no peito');
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+  });
+
+  it.each([
+    ['bot', async () => {}],
+    ['waiting_human', async () => void (await say('5'))],
+    [
+      'human',
+      async () => {
+        await say('oi');
+        await takeConversation((await conversationOf()).id, team);
+      },
+    ],
+  ])('reopens the hand-off as an emergency from state %s', async (_state, setup) => {
+    await setup();
+    await say('sangramento');
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
   });
 
   it('matches without accents or case, as whole words', async () => {

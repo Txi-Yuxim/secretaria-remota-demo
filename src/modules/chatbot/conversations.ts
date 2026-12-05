@@ -89,8 +89,10 @@ async function lockConversation(phone: string, now: Date, tx: DbOrTx): Promise<C
 }
 
 /**
- * Opens a hand-off (or, for an emergency, raises the one in progress to an emergency, so the
- * alert shows even when a person already has the chat). Call it with the conversation locked.
+ * Opens a hand-off. Every emergency, whatever the hand-off in progress (its reason, whether
+ * someone took it), puts it back to "open" with the reason `emergency`, so the alert shows again
+ * even when a person already has the chat, and is audited and logged each time (rule 4).
+ * Call it with the conversation locked.
  */
 async function openHandoff(
   conversation: Conversation,
@@ -103,7 +105,7 @@ async function openHandoff(
     .from(handoffs)
     .where(and(eq(handoffs.conversationId, conversation.id), ne(handoffs.status, 'closed')));
   if (active) {
-    if (reason === 'emergency' && active.reason !== 'emergency') {
+    if (reason === 'emergency') {
       // Back to "open": an emergency waits for someone to take it, even in a taken chat.
       await tx.update(handoffs).set({ reason, status: 'open' }).where(eq(handoffs.id, active.id));
       await auditHandoff(conversation.id, reason, now, tx);
@@ -198,6 +200,7 @@ export async function receiveMessage(
         missCount: outcome.missCount,
         lastInboundAt: ctx.now,
         lastMessageAt: ctx.now,
+        ...(outcome.handoff === 'emergency' ? { lastEmergencyAt: ctx.now } : {}),
         updatedAt: new Date(),
       })
       .where(eq(conversations.id, conversation.id));

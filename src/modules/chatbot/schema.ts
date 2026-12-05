@@ -41,6 +41,8 @@ export const conversations = pgTable(
     /** Last message from the patient: free text is only allowed for 24 h after it (Meta). */
     lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
     lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull(),
+    /** The latest message with an emergency keyword (business time), or null. */
+    lastEmergencyAt: timestamp('last_emergency_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
