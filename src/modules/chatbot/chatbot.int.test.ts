@@ -524,6 +524,26 @@ describe('agendar, remarcar, cancelar through the agenda module', () => {
     expect((await conversationOf(OTHER_PHONE)).flow).not.toBeNull();
   });
 
+  it.each(['ok', 's', 'pode', 'quero', 'tá bom'])(
+    'takes "%s" as no consent: books nothing and asks again (item 11)',
+    async (answer) => {
+      await atNameStep();
+      await say('Paciente Teste');
+      const { replies } = await say(answer);
+      expect(replies[0]).toBe(TEXTS.notUnderstood);
+      expect(replies[1]).toContain('Responda SIM para concordar');
+      expect(await getDb().select().from(appointments)).toHaveLength(0);
+      expect(await getDb().select().from(consents)).toHaveLength(0);
+    },
+  );
+
+  it.each(['Concordo!', 'sim.', 'Sim, concordo'])('takes "%s" as consent (item 11)', async (yes) => {
+    await atNameStep();
+    await say('Paciente Teste');
+    expect((await say(yes)).replies[0]).toMatch(/^Pronto! Consulta marcada/);
+    expect(await getDb().select().from(consents)).toHaveLength(1);
+  });
+
   it('saying no to the consent books nothing', async () => {
     await say('1');
     await say('1');

@@ -36,6 +36,7 @@ import type { ChatbotSettings } from './settings';
 import {
   choiceNumber,
   containsKeyword,
+  isConsent,
   isNo,
   isYes,
   matchedKeywords,
@@ -561,7 +562,7 @@ async function continueFlow(flow: Flow, text: string, ctx: BotContext): Promise<
       return said([await promptFor(next, ctx)], next);
     }
     case 'book_consent':
-      if (isYes(text)) return book(flow, ctx);
+      if (isConsent(text)) return book(flow, ctx);
       if (isNo(text)) return said([TEXTS.gaveUp], null);
       return null;
     case 'change_pick': {

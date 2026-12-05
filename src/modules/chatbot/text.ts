@@ -116,6 +116,14 @@ export function isYes(text: string): boolean {
   return ['sim', 's', 'confirmo', 'concordo', 'pode', 'ok', 'quero'].includes(normalizeText(text));
 }
 
+/**
+ * Whether the message accepts the consent text: only "sim" or "concordo" (any accents, case or
+ * punctuation), never a vague "ok", "s", "pode" or "quero" (LGPD: a clear agreement).
+ */
+export function isConsent(text: string): boolean {
+  return ['sim', 'concordo', 'sim concordo', 'eu concordo'].includes(normalizeText(text));
+}
+
 /** Whether the message is a "no". */
 export function isNo(text: string): boolean {
   return ['nao', 'n', 'nao quero', 'desisto'].includes(normalizeText(text));
