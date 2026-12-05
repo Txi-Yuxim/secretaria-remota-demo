@@ -22,6 +22,11 @@ export interface ContractHarness {
   apiCallCount(): number;
   /** The next API request fails as Meta would. */
   failNextCall(): void;
+  /**
+   * The same adapter (same API, same call count) as the app builds it with
+   * MESSAGING_ALLOWLIST_ENABLED on: through `createWhatsAppCloudAdapter`, the only factory.
+   */
+  withAllowlist(allowed: string[]): WhatsAppCloudAdapter;
 }
 
 const NOW = new Date('2026-12-07T12:00:00Z');
@@ -208,5 +213,27 @@ export function describeWhatsAppCloudContract(name: string, make: () => Contract
         expect(make().adapter.parseWebhook(body)).toEqual([]);
       },
     );
+
+    it('with the allowlist on, blocks a recipient outside it without calling the API (rule 7)', async () => {
+      const h = make();
+      const adapter = h.withAllowlist(['+5500900000001']);
+      const outside = '+5500900000002';
+      expect(await adapter.sendTemplate({ ...template, to: outside })).toEqual({
+        status: 'blocked',
+        error: 'Recipient not in DEV_ALLOWED_RECIPIENTS',
+      });
+      expect(
+        await adapter.sendText({
+          to: outside,
+          body: 'Olá!',
+          idempotencyKey: 'conversa-2:1',
+          lastInboundAt: hoursAgo(1),
+          now: NOW,
+        }),
+      ).toEqual({ status: 'blocked', error: 'Recipient not in DEV_ALLOWED_RECIPIENTS' });
+      expect(h.apiCallCount()).toBe(0);
+      expect(await adapter.sendTemplate(template)).toMatchObject({ status: 'sent' });
+      expect(h.apiCallCount()).toBe(1);
+    });
   });
 }

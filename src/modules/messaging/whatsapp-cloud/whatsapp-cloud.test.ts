@@ -4,6 +4,7 @@ import { createInMemoryOutbox } from '../providers/demo';
 import { serviceWindowOpen, SERVICE_WINDOW_MS } from './adapter';
 import { CONTRACT_CONFIG, describeWhatsAppCloudContract } from './contract.testkit';
 import { createFakeWhatsAppCloud } from './fake';
+import { createWhatsAppCloudAdapter } from './index';
 
 describeWhatsAppCloudContract('in-memory fake', () => {
   const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
@@ -11,7 +12,47 @@ describeWhatsAppCloudContract('in-memory fake', () => {
     adapter: fake,
     apiCallCount: () => fake.calls.length,
     failNextCall: () => fake.failNextCall(),
+    withAllowlist: (allowed) =>
+      createWhatsAppCloudAdapter(
+        { messagingAllowlistEnabled: true, devAllowedRecipients: allowed },
+        { build: () => fake },
+      ),
   };
+});
+
+describe('createWhatsAppCloudAdapter, the only way to build the adapter', () => {
+  const template = {
+    to: '+5500900000002',
+    templateName: 'lembrete_consulta',
+    languageCode: 'pt_BR',
+    parameters: ['08/12'],
+    idempotencyKey: 'k-1',
+  };
+
+  it('filters by DEV_ALLOWED_RECIPIENTS while MESSAGING_ALLOWLIST_ENABLED is on', async () => {
+    const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
+    const adapter = createWhatsAppCloudAdapter(
+      { messagingAllowlistEnabled: true, devAllowedRecipients: [] },
+      { build: () => fake },
+    );
+    expect(await adapter.sendTemplate(template)).toMatchObject({ status: 'blocked' });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('sends to anyone only when the allowlist is switched off (production)', async () => {
+    const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
+    const adapter = createWhatsAppCloudAdapter(
+      { messagingAllowlistEnabled: false, devAllowedRecipients: [] },
+      { build: () => fake },
+    );
+    expect(await adapter.sendTemplate(template)).toMatchObject({ status: 'sent' });
+  });
+
+  it('has no real adapter yet (M4): building one fails loudly', () => {
+    expect(() =>
+      createWhatsAppCloudAdapter({ messagingAllowlistEnabled: true, devAllowedRecipients: [] }),
+    ).toThrow(/not implemented/);
+  });
 });
 
 describe('24 h service window', () => {
