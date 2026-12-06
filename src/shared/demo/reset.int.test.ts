@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { auditLog } from '@/modules/audit/schema';
 import { DEMO_USERS } from '@/modules/auth/demo-users';
 import { sessions, users } from '@/modules/auth/schema';
@@ -11,6 +11,7 @@ import { settings } from '@/modules/settings/schema';
 import { GET as resetGet, POST as resetPost } from '@/app/api/demo/reset/route';
 import { getConfig, parseConfig, type AppConfig } from '../config/env';
 import { getDb } from '../db/client';
+import { logger } from '../logger';
 import { rateLimits } from '../rate-limit/schema';
 import { changeDemoClock, getDemoClockOffset } from './clock';
 import { EXAMPLE_PATIENTS, seedExampleData } from './example-data';
@@ -69,12 +70,6 @@ describe('resetDemo', () => {
         expiresAt: new Date(real.getTime() + 3_600_000),
       });
     await getDb().insert(rateLimits).values({ key: 'ip:teste:abc', windowStart: real, count: 3 });
-    const stranger = await createUser({
-      email: 'outra@example.com',
-      name: 'Pessoa Teste',
-      role: 'staff',
-      password: 'uma-senha-de-teste-longa',
-    });
 
     expect(await resetDemo(getConfig(), real)).toEqual({ ok: true });
 
@@ -90,7 +85,6 @@ describe('resetDemo', () => {
         .sort(),
     );
     expect(userRows.find((u) => u.role === 'owner')!.id).toBe(owner!.id);
-    expect(userRows.some((u) => u.id === stranger.id)).toBe(false);
     expect(
       await getDb().select().from(sessions).where(eq(sessions.id, 'sessao-teste')),
     ).toHaveLength(1);
@@ -98,6 +92,40 @@ describe('resetDemo', () => {
       await getDb().select().from(rateLimits).where(eq(rateLimits.key, 'ip:teste:abc')),
     ).toHaveLength(1);
     expect((await getDb().select().from(auditLog)).map((a) => a.action)).toContain('demo.reset');
+  });
+
+  it('refuses a database with a user who is not fictitious: nothing is erased, the error is logged', async () => {
+    // No path of the app creates users: such a user means this is not a demo database.
+    await seeded();
+    const stranger = await createUser({
+      email: 'outra@example.com',
+      name: 'Pessoa Teste',
+      role: 'staff',
+      password: 'uma-senha-de-teste-longa',
+    });
+    await getDb().insert(patients).values({ name: 'Paciente Teste', phone: '+5500900009999' });
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      expect(await resetDemo(getConfig(), real)).toEqual({
+        ok: false,
+        reason: 'not_demo_database',
+      });
+      expect(error).toHaveBeenCalledWith('demo reset refused: not a demo database', {
+        reason: 'non_demo_users',
+      });
+    } finally {
+      error.mockRestore();
+    }
+    const userRows = await getDb().select().from(users);
+    expect(userRows.find((u) => u.id === stranger.id)).toMatchObject({
+      email: 'outra@example.com',
+      name: 'Pessoa Teste',
+    });
+    expect(userRows).toHaveLength(3);
+    expect(await getDb().select().from(patients)).toHaveLength(EXAMPLE_PATIENTS.length + 1);
+    expect(
+      await getDb().select().from(settings).where(eq(settings.key, 'demo_reset')),
+    ).toHaveLength(0);
   });
 
   it('allows one reset a minute for everyone', async () => {
@@ -168,6 +196,23 @@ describe('/api/demo/reset', () => {
     const bare = configWith({ DEMO_RESET_SECRET: '', CRON_SECRET: '', JOBS_DRIVER: 'worker' });
     expect((await handleDemoReset(request({ authorization: 'Bearer ' }), bare)).status).toBe(401);
     expect(await getDb().select().from(patients)).toHaveLength(EXAMPLE_PATIENTS.length + 1);
+  });
+
+  it('answers 409 on a database that is not a demo database, erasing nothing', async () => {
+    await seeded();
+    await createUser({ email: 'real@example.org', name: 'R', role: 'owner', password: 'x' });
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    try {
+      const response = await handleDemoReset(
+        request({ authorization: `Bearer ${RESET_SECRET}` }),
+        demo(),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ ok: false, error: 'not_demo_database' });
+    } finally {
+      error.mockRestore();
+    }
+    expect(await getDb().select().from(users)).toHaveLength(3);
   });
 
   it('does not exist outside the demo', async () => {

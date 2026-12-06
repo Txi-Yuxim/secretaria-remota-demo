@@ -96,6 +96,9 @@ export async function resetDemoAction(_prev: FormState, formData: FormData): Pro
     logger.error('demo reset failed', { error });
     return { error: 'Não foi possível restaurar agora. Tente de novo em instantes.' };
   }
+  if (!result.ok && result.reason === 'not_demo_database') {
+    return { error: 'Este banco não é de demonstração: nada foi apagado.' };
+  }
   if (!result.ok) {
     return {
       error: `A demonstração acabou de ser restaurada. Aguarde ${result.retryAfterSeconds} s e tente de novo.`,

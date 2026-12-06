@@ -31,6 +31,9 @@ export async function handleDemoReset(
   if (!authorized) return jsonResponse(401, { ok: false, error: 'unauthorized' });
   try {
     const result = await resetDemo(config, systemNow);
+    if (!result.ok && result.reason === 'not_demo_database') {
+      return jsonResponse(409, { ok: false, error: 'not_demo_database' });
+    }
     if (!result.ok) {
       return jsonResponse(
         429,

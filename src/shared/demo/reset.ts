@@ -6,6 +6,7 @@ import { settings } from '@/modules/settings/schema';
 import type { AppConfig } from '../config/env';
 import { getDb } from '../db/client';
 import type { DbOrTx } from '../db/types';
+import { logger } from '../logger';
 import { seedExampleData } from './example-data';
 import { seedDemo } from './seed';
 
@@ -16,6 +17,10 @@ import { seedDemo } from './seed';
  * Kept: the fictitious users and their sessions (whoever presses the button stays signed in) and
  * the request-limit counters (a reset must never lift a limit). Everything else, the simulated
  * clock included (`settings.demo_clock`), goes back to the seed: business time is real time again.
+ *
+ * No path of the app creates users, so a user who is not fictitious means this is not a demo
+ * database (a demo deployed with the production DATABASE_URL, for example): the reset then
+ * refuses, logs an error and erases nothing. It never deletes a user.
  */
 
 /** Tables a reset never empties. */
@@ -27,7 +32,9 @@ export const DEMO_RESET_MIN_INTERVAL_MS = 60_000;
 const DEMO_RESET_KEY = 'demo_reset';
 
 export type DemoResetResult =
-  { ok: true } | { ok: false; reason: 'too_soon'; retryAfterSeconds: number };
+  | { ok: true }
+  | { ok: false; reason: 'too_soon'; retryAfterSeconds: number }
+  | { ok: false; reason: 'not_demo_database' };
 
 function lastResetOf(value: unknown): number | null {
   const at = (value as { resetAt?: unknown } | undefined)?.resetAt;
@@ -45,6 +52,15 @@ export async function resetDemo(
   return db.transaction(async (tx) => {
     // One reset at a time; the second one sees the first's time and waits.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('demo:reset', 0))`);
+    const [stranger] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(notInArray(users.email, [...DEMO_USER_EMAILS]))
+      .limit(1);
+    if (stranger) {
+      logger.error('demo reset refused: not a demo database', { reason: 'non_demo_users' });
+      return { ok: false, reason: 'not_demo_database' };
+    }
     const [last] = await tx
       .select({ value: settings.value })
       .from(settings)
@@ -69,9 +85,6 @@ export async function resetDemo(
       );
       await tx.execute(sql`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
     }
-    // Only the fictitious users exist in the demo; anything else goes (with its sessions).
-    await tx.delete(users).where(notInArray(users.email, [...DEMO_USER_EMAILS]));
-
     await seedDemo(tx, config);
     // The clock offset is gone with `settings`: the example agenda starts from real time.
     await seedExampleData(tx, config, systemNow);
