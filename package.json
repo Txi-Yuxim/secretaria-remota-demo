@@ -21,7 +21,8 @@
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
     "worker": "node --env-file-if-exists=.env.local --import tsx scripts/worker.ts",
-    "icons": "node --import tsx scripts/generate-icons.ts"
+    "icons": "node --import tsx scripts/generate-icons.ts",
+    "crypto:reencrypt": "node --env-file-if-exists=.env.local --import tsx scripts/reencrypt.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
