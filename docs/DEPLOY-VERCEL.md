@@ -1,0 +1,116 @@
+# Publicar a demonstração na Vercel com banco Neon (planos gratuitos)
+
+Roteiro manual, passo a passo. Nenhuma conta é criada automaticamente: cada passo abaixo é feito por você, no navegador ou no seu computador. Só planos gratuitos, sem cartão de crédito: **Vercel Hobby** (uso de portfólio, não comercial) e **Neon Free**, com endereço `*.vercel.app`.
+
+> **Regra desta publicação:** ela é sempre a demonstração. `DEMO_MODE=true` e `MESSAGING_PROVIDER=demo`, sempre. O WhatsApp real, o e-mail real e o Google **nunca** são ligados aqui; nenhum token da Meta, SMTP ou Google é cadastrado na Vercel. O próprio app garante isso: com `DEMO_MODE=true` ele **recusa subir** se `MESSAGING_PROVIDER` não for `demo` ou se o Google estiver ligado, e o adaptador do WhatsApp recusa ser criado com `DEMO_MODE=true`.
+
+## 0. Antes de começar
+
+- O repositório `secretaria-remota-demo` no GitHub, com a CI verde no último commit da `main`.
+- Node 26 no seu computador (para gerar segredos e rodar as migrações).
+- Escolha agora o nome do projeto na Vercel: o endereço será `https://<nome>.vercel.app` (por exemplo `secretaria-remota-demo`). Ele entra em `APP_BASE_URL`.
+
+## 1. Banco no Neon
+
+1. Entre em <https://neon.tech> e crie a conta (pode ser com o GitHub). Plano **Free**.
+2. Crie um projeto `secretaria-remota-demo`, com a versão de Postgres mais recente oferecida e a **região mais próxima da que você vai usar na Vercel** (por exemplo, as duas em São Paulo, ou as duas no leste dos EUA). Região distante deixa cada página lenta.
+3. Em **Connection details**, copie duas cadeias de conexão do banco `neondb` (ou do banco que você criar):
+   - **com pooling** (o host tem `-pooler`): é o `DATABASE_URL` da Vercel. Muitas funções sem servidor abrem conexões; o pooler do Neon aguenta.
+   - **direta** (sem `-pooler`): só para rodar as migrações do seu computador.
+     As duas terminam com `?sslmode=require`. Guarde-as fora do repositório (um gerenciador de senhas).
+
+O plano gratuito "dorme" o banco depois de alguns minutos sem uso; a primeira página depois disso demora alguns segundos. O app mostra "Carregando… o servidor da demonstração pode levar alguns segundos para acordar" nesse meio-tempo.
+
+## 2. Gerar os segredos
+
+No seu computador, rode **cinco vezes** e guarde cada resultado (todos diferentes entre si):
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Um para cada: `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`, `DEMO_RESET_SECRET`. Todos têm 44 caracteres (o app exige 32 ou mais e recusa subir com valor fraco). Nunca os coloque no repositório.
+
+## 3. Criar as tabelas (migrações)
+
+No seu computador, na pasta do projeto, com a cadeia **direta** do Neon (PowerShell):
+
+```powershell
+$env:DATABASE_URL = "postgres://...neon.tech/neondb?sslmode=require"   # a direta, sem -pooler
+node scripts/migrate.mjs
+Remove-Item Env:DATABASE_URL
+```
+
+Deve aparecer `Migrações aplicadas.` Repita este passo sempre que um commit novo trouxer migração (pasta `drizzle/`), **antes** de publicar esse commit.
+
+## 4. Projeto na Vercel
+
+1. Entre em <https://vercel.com> com o GitHub, plano **Hobby**.
+2. **Add New → Project**, importe o repositório `secretaria-remota-demo` e dê o nome escolhido no passo 0. A Vercel reconhece o Next.js; não mude o comando de build (`npm run build`) nem a pasta de saída.
+3. Antes de clicar em **Deploy**, abra **Environment Variables** e cadastre as variáveis da tabela abaixo, só no ambiente **Production**. (Deploys de preview ficam sem variáveis e não sobem: é de propósito, para não existir um segundo endereço público ligado ao mesmo banco.)
+
+| Variável                                  | Valor                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                            | a cadeia **com pooling** do Neon (host com `-pooler`, `?sslmode=require`)                 |
+| `APP_BASE_URL`                            | `https://<nome>.vercel.app`                                                               |
+| `DEMO_MODE`                               | `true`                                                                                    |
+| `MESSAGING_PROVIDER`                      | `demo`                                                                                    |
+| `JOBS_DRIVER`                             | `http`                                                                                    |
+| `SESSION_SECRET`                          | segredo 1                                                                                 |
+| `RATE_LIMIT_SECRET`                       | segredo 2                                                                                 |
+| `ENCRYPTION_KEY`                          | segredo 3                                                                                 |
+| `CRON_SECRET`                             | segredo 4 (a Vercel o envia sozinha no agendamento diário)                                |
+| `DEMO_RESET_SECRET`                       | segredo 5                                                                                 |
+| `MEETING_LINK_PROVIDER`                   | `static`                                                                                  |
+| `STATIC_MEETING_URL`                      | `https://sala.example.com/consulta-demo` (link simulado, domínio reservado para exemplos) |
+| `CALENDAR_PROVIDER`                       | `internal`                                                                                |
+| `LOGIN_WINDOW_SECONDS`                    | `900`                                                                                     |
+| `LOGIN_MAX_ATTEMPTS_PER_IP`               | `60`                                                                                      |
+| `LOGIN_MAX_FAILURES_PER_EMAIL_IP`         | `10`                                                                                      |
+| `LOGIN_SLOWDOWN_AFTER_FAILURES_PER_EMAIL` | `50`                                                                                      |
+| `LOGIN_MAX_SLOWDOWN_MS`                   | `2000`                                                                                    |
+| `BOOKING_MAX_PER_PHONE`                   | `50` (muitos visitantes usam o mesmo telefone de exemplo)                                 |
+
+Por que os `LOGIN_*` mais folgados: todos os visitantes entram com os mesmos dois usuários fictícios. Com os valores de produção, alguém errando a senha de propósito atrasaria a entrada rápida de todos. O bloqueio por IP continua valendo.
+
+**Não cadastre:** `WHATSAPP_*`, `SMTP_*`, `GOOGLE_*`, `DEV_ALLOWED_RECIPIENTS`, `ENCRYPTION_PREVIOUS_KEYS`, `MESSAGING_ALLOWLIST_ENABLED`, `BACKUP_*`, `POSTGRES_PASSWORD`, `APP_DOMAIN`, nem `TZ` (o app já usa o fuso `America/Sao_Paulo` em todo cálculo de data). `PANEL_PAGE_*` pode ficar vazio (padrão).
+
+4. Em **Settings → Functions**, se o plano oferecer, escolha a região das funções igual à do Neon.
+5. Clique em **Deploy** e acompanhe o log do build até o fim.
+
+## 5. Dados de exemplo
+
+O banco está vazio. Crie os dados fictícios chamando o reset uma vez (PowerShell):
+
+```powershell
+$headers = @{ Authorization = "Bearer <DEMO_RESET_SECRET>" }
+Invoke-RestMethod -Method Post -Uri "https://<nome>.vercel.app/api/demo/reset" -Headers $headers
+```
+
+A resposta deve ser `ok : True`. Se vier erro 429, espere um minuto (um reset por minuto, no máximo).
+
+## 6. Reset diário
+
+O arquivo `vercel.json` do repositório já agenda `GET /api/demo/reset` todo dia às 06:00 UTC (03:00 em Brasília). A Vercel envia `Authorization: Bearer <CRON_SECRET>` sozinha, porque `CRON_SECRET` está cadastrado. Confira em **Settings → Cron Jobs** que o agendamento aparece. No plano Hobby só cabe um agendamento por dia, e o horário pode variar dentro da hora.
+
+As tarefas do dia a dia (avisos, lembretes, ofertas da lista de espera) **não** dependem do cron: no modo `JOBS_DRIVER=http`, o painel ("Hoje", lista de espera) e a caixa de saída simulada rodam um lote pequeno de tarefas vencidas a cada vez que são abertos, e o botão "Avançar o tempo" roda as que vencem com o relógio simulado.
+
+## 7. Conferir a publicação
+
+- [ ] `https://<nome>.vercel.app` mostra a faixa "Ambiente de demonstração, não insira dados reais" e o quadro "Como usar a demonstração".
+- [ ] `https://<nome>.vercel.app/robots.txt` mostra `Disallow: /`.
+- [ ] "Entrar no painel" → "Entrar como médica" abre o painel com os pacientes "… Exemplo".
+- [ ] `/demo/whatsapp`: "Oi" recebe o menu; "Estou com dor no peito" recebe o texto de urgência e aparece em vermelho no painel.
+- [ ] `/demo/outbox` mostra as mensagens "Consulta marcada"; "Avançar o tempo" → "+1 dia" faz aparecer lembretes.
+- [ ] `https://<nome>.vercel.app/api/jobs/run` e `https://<nome>.vercel.app/api/demo/reset` abertos no navegador respondem `{"ok":false,"error":"unauthorized"}`.
+- [ ] Nas ferramentas do navegador (aba Rede), a página tem os cabeçalhos `Content-Security-Policy` e `X-Robots-Tag: noindex, nofollow`.
+- [ ] No celular, o navegador oferece "Instalar app" / "Adicionar à tela inicial" com o nome "Secretária Remota (DEMO)".
+- [ ] Em **Vercel → Logs**, nenhuma linha com "recusou subir".
+
+## 8. Depois de publicado
+
+- **Atualizar:** cada push na `main` publica de novo. Se o commit tiver migração nova, rode o passo 3 antes.
+- **Trocar um segredo:** edite a variável na Vercel e faça **Redeploy**. Trocar `SESSION_SECRET` desconecta todo mundo e invalida os links de consulta já mostrados (na demonstração não faz mal).
+- **Logs:** a Vercel guarda os logs de requisição pelo prazo do plano gratuito. Eles contêm os caminhos `/consulta/<token>` de consultas fictícias; nenhum dado real deve existir na demonstração.
+- **Limites do plano gratuito:** banco que dorme (primeira página lenta), poucas conexões, armazenamento pequeno (o reset diário mantém o banco pequeno) e um cron por dia. Nada disso pede cartão; se algum limite for atingido, a demonstração fica lenta ou fora do ar até o mês virar, sem cobrança.
+- **Domínio próprio:** não usar na demonstração (custo zero, endereço `*.vercel.app`). A produção vai para um servidor próprio, no nome da médica: `docs/MIGRATION.md`.

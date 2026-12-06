@@ -197,10 +197,14 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
   - `npm run db:generate` – gera uma migração SQL a partir dos schemas (`src/modules/*/schema.ts`).
   - `npm run db:migrate` – aplica as migrações no `DATABASE_URL` do `.env.local`.
   - `npm run db:seed` – cria os dados fictícios; só roda com `DEMO_MODE=true`.
-  - `npm run e2e` – Playwright.
+  - `npm run e2e` – Playwright. `E2E_BUILD=1 npm run e2e` roda contra o build de produção (`npm run build` antes), como na CI; o teste do service worker só roda assim.
+  - `npm run build:worker` – compila o worker e o script de troca de chave para `dist/` (esbuild).
+  - `npm run crypto:reencrypt` – recriptografa os campos protegidos com a `ENCRYPTION_KEY` atual (troca de chave, `docs/MIGRATION.md`).
+  - `npm run screenshots` – capturas do README em `docs/screenshots` (Playwright, banco de teste com os dados de exemplo).
+  - `npm run icons` – ícones do PWA a partir de `public/icons/icon.svg`.
 - Ambiente local: PostgreSQL instalado no Windows, sem Docker. Bancos `secretaria_dev` (em `.env.local`) e `secretaria_test` (em `.env.test`). Testes de integração e e2e recusam qualquer banco cujo nome não termine em `_test`, e recriam o banco de teste do zero a cada execução. Docker (`Dockerfile`, `docker-compose.prod.yml`) é validado só na CI.
 - Testes leves: Vitest com um worker; Playwright só com Chromium, headless, um worker.
-- Antes dos specs, o Playwright aquece o servidor visitando cada rota uma vez (`tests/e2e/warmup.setup.ts`). Se um teste falhar de novo sem mudança de código, investigar a causa (trace em `test-results/`) e nunca repetir até passar.
+- Antes dos specs, o Playwright aquece o servidor visitando cada rota uma vez (`tests/e2e/warmup.setup.ts`). Os specs de `tests/e2e/final/` (o "Restaurar demonstração", que troca o banco pelos dados de exemplo) rodam num projeto próprio, depois de todos os outros. Se um teste falhar de novo sem mudança de código, investigar a causa (trace em `test-results/`) e nunca repetir até passar.
 
 ## 13. Variáveis de ambiente (mantidas em `.env.example`)
 
@@ -225,7 +229,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - LGPD: consentimento público registrado em nome de paciente existente sem prova de titularidade. Quem souber nome e telefone de um paciente pode agendar pela página pública, e o consentimento fica registrado em nome dele (`consents`, origem `public`), sem prova de que foi o titular. A confirmação por código resolve; até lá, como tratar esse registro é decisão da médica (e de quem a orienta em LGPD).
 - Logs com o token do link: o caminho `/consulta/<token>` é uma chave da consulta e aparece em log de requisição. Na demonstração, a Vercel guarda esses logs pelo prazo do plano gratuito. Em produção, o `Caddyfile` de hoje não liga log de acesso (o Caddy só grava com a diretiva `log`); se for ligado, definir por quanto tempo os logs ficam guardados e mascarar o caminho `/consulta/*`, e registrar em `docs/MIGRATION.md`.
 - Tela de auditoria das leituras pelo link (`appointment.link_viewed`): extra no D5, obrigatória em produção.
-- No D5: política de conteúdo (CSP), testes de acessibilidade (axe) e e2e do seletor de dia ("Próximos dias"/"Dias anteriores") nas páginas públicas.
+- Decidido (D5): política de conteúdo (CSP, seção 9), acessibilidade básica com axe (WCAG 2.1 A e AA) em todas as páginas públicas e e2e do seletor de dia ("Próximos dias"/"Dias anteriores") no Playwright. Ficam para o M6: paginação na busca de pacientes, exportação da agenda em CSV e axe nas telas do painel.
 - Decidido (D0): Node 26 LTS (suportado pela Vercel) em `.nvmrc`, `engines`, CI e Docker. TypeScript 6.0 e ESLint 9, porque `eslint-config-next` ainda não aceita TypeScript 7 nem ESLint 10. Postgres 19 na CI e no Docker, igual ao local.
 - Decidido (D0): senha com argon2id nativo do Node (sem dependência). Sessão guardada no banco (só o hash do token), cookie `HttpOnly`, `SameSite=Lax`, validade de 12 horas. Limites de login iguais em todos os modos: bloqueio por IP (todas as tentativas) e por par e-mail+IP (só falhas); por e-mail sozinho, só um atraso crescente antes de conferir a senha, nunca bloqueio da conta. Valores em `LOGIN_*` (padrão: janela de 15 min, 30 por IP, 5 falhas por par, atraso a partir de 10 falhas por e-mail, no máximo 5 s); a demonstração pode usar valores mais folgados.
 - Decidido (D0): limites de requisição ficam em uma tabela do Postgres (`rate_limits`), com chaves em HMAC (segredo próprio, `RATE_LIMIT_SECRET`, diferente de `SESSION_SECRET`), sem IP nem e-mail em claro. Sem Redis.
