@@ -58,6 +58,36 @@ describe('sanitizeConsoleArg', () => {
     expect(text).toContain('DrizzleQueryError');
   });
 
+  it('never takes a line of a multi-line message for a stack frame', () => {
+    // A parameter with a newline and "   at" (a chat message, for example) lands in the message,
+    // and so in the first lines of the stack: it must not pass as "where it happened".
+    const error = new Error(
+      'Failed query: insert into "conversation_messages" ("text") values ($1)\n' +
+        'params: oi\n   at consulta amanhã, meu número é +55 11 98765-4321\n   at fim',
+    );
+    error.name = 'DrizzleQueryError';
+    const text = String(sanitizeConsoleArg(error));
+    expect(text).not.toContain('98765');
+    expect(text).not.toContain('consulta amanhã');
+    expect(text).not.toContain('at fim');
+    expect(text).toMatch(/^DrizzleQueryError\n\s+at /); // the real frames stay
+  });
+
+  it('masks contact data inside the stack frames too', () => {
+    const error = new Error('x');
+    error.stack = 'Error: x\n    at handler (/srv/app/ana@example.com/+5511987654321.js:1:1)';
+    const text = String(sanitizeConsoleArg(error));
+    expect(text).not.toContain('ana@example.com');
+    expect(text).not.toContain('5511987654321');
+    expect(text).toContain('at handler');
+  });
+
+  it('prints no frame when the stack does not start with the message (cannot tell them apart)', () => {
+    const error = new Error('segredo\n   at linha falsa');
+    error.stack = 'Outra coisa\n   at linha falsa\n    at real (/srv/app/a.js:1:1)';
+    expect(String(sanitizeConsoleArg(error))).toBe('Error');
+  });
+
   it('keeps numbers, booleans and an unsafe digest out of the line', () => {
     expect(sanitizeConsoleArg(42)).toBe(42);
     const error = Object.assign(new Error('x'), { digest: 'not a digest; token-falso-123' });

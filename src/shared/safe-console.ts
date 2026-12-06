@@ -23,14 +23,33 @@ function isErrorLike(value: unknown): value is Error {
   );
 }
 
-/** One error as `Class (code) digest=…` plus where it happened: never its message. */
+/**
+ * The stack without its first part, `Name: message`: a message may span lines, and a parameter
+ * inside it (a chat text with a line starting with "   at ") would pass for a frame. When the
+ * stack does not start with the message on its first line, the frames cannot be told apart from
+ * it: none is kept.
+ */
+function stackAfterMessage(error: Error): string {
+  const stack = error.stack ?? '';
+  const message = error.message;
+  if (message === '') {
+    const end = stack.indexOf('\n');
+    return end < 0 ? '' : stack.slice(end);
+  }
+  const at = stack.indexOf(message);
+  if (at < 0 || stack.slice(0, at).includes('\n')) return '';
+  return stack.slice(at + message.length);
+}
+
+/** One error as `Class (code) digest=…` plus where it happened (masked): never its message. */
 function describeError(error: Error): string {
   const digest = digestCode((error as { digest?: unknown }).digest);
   const head = describeErrorSafely(error) + (digest ? ` digest=${digest}` : '');
-  const frames = (error.stack ?? '')
+  const frames = stackAfterMessage(error)
     .split('\n')
     .filter((line) => STACK_FRAME.test(line))
-    .slice(0, MAX_FRAMES);
+    .slice(0, MAX_FRAMES)
+    .map(redactString);
   return [head, ...frames].join('\n');
 }
 
