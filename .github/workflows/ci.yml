@@ -126,3 +126,31 @@ jobs:
             exit 1
           fi
           docker logs prod 2>&1 | grep -q '2FA' || { docker logs prod; exit 1; }
+      - name: WhatsApp without the emergency setup must end the app and the worker with an error
+        run: |
+          # Fresh database: no emergency keywords or text saved (rule 4, CLAUDE.md section 15).
+          unsafe=(
+            -e DATABASE_URL="$SMOKE_DB" -e APP_BASE_URL=https://app.example.com
+            -e DEMO_MODE=false -e MESSAGING_PROVIDER=whatsapp-cloud -e JOBS_DRIVER=worker
+            -e PORT=3002
+            -e SESSION_SECRET="$(openssl rand -base64 32)"
+            -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)"
+            -e ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          )
+          for image in secretaria-app secretaria-worker; do
+            set +e
+            timeout 90 docker run --name "check-$image" --network host "${unsafe[@]}" "$image" \
+              > "$image.log" 2>&1
+            code=$?
+            set -e
+            docker rm -f "check-$image" > /dev/null 2>&1 || true
+            cat "$image.log"
+            if [ "$code" -eq 0 ] || [ "$code" -eq 124 ]; then
+              echo "$image did not end with an error (exit $code)"
+              exit 1
+            fi
+            grep -q 'texto de urgência precisam estar salvos' "$image.log" || {
+              echo "$image ended, but not because of the emergency setup"
+              exit 1
+            }
+          done
