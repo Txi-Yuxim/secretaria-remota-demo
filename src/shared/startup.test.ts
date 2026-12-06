@@ -73,38 +73,53 @@ describe('startupProblems', () => {
     ]);
   });
 
-  it('outside the demo, refuses a short or example CRON_SECRET, and accepts a strong one', () => {
-    const withCron = (CRON_SECRET: string, JOBS_DRIVER = 'http') =>
-      parseConfig({
-        ...base,
-        DEMO_MODE: 'false',
-        MESSAGING_PROVIDER: 'email',
-        JOBS_DRIVER,
-        CRON_SECRET,
-      });
-    for (const weak of ['x', 'change-me', 'a'.repeat(31)]) {
-      expect(startupProblems(withCron(weak), { twoFactorAvailable: true })).toEqual([
-        expect.stringContaining('CRON_SECRET'),
-      ]);
-      // Set but unused (worker driver): still refused, it would open the endpoint if switched.
-      expect(startupProblems(withCron(weak, 'worker'), { twoFactorAvailable: true })).toEqual([
-        expect.stringContaining('CRON_SECRET'),
-      ]);
-    }
-    const strongCron = randomBytes(32).toString('base64');
-    expect(startupProblems(withCron(strongCron), { twoFactorAvailable: true })).toEqual([]);
-  });
+  // The demo is public too: /api/jobs/run and /api/demo/reset are reachable by anyone.
+  it.each(['true', 'false'])(
+    'with DEMO_MODE=%s, refuses a short or example CRON_SECRET, and accepts a strong one',
+    (DEMO_MODE) => {
+      const demoMode = DEMO_MODE === 'true';
+      const withCron = (CRON_SECRET: string, JOBS_DRIVER = 'http') =>
+        parseConfig({
+          ...base,
+          DEMO_MODE,
+          MESSAGING_PROVIDER: demoMode ? 'demo' : 'email',
+          JOBS_DRIVER,
+          CRON_SECRET,
+        });
+      const options = { twoFactorAvailable: true };
+      for (const weak of ['x', 'change-me', 'a'.repeat(31)]) {
+        expect(startupProblems(withCron(weak), options)).toEqual([
+          expect.stringContaining('CRON_SECRET'),
+        ]);
+        // Set but unused (worker driver): still refused, it would open the endpoint if switched.
+        expect(startupProblems(withCron(weak, 'worker'), options)).toEqual([
+          expect.stringContaining('CRON_SECRET'),
+        ]);
+      }
+      const strongCron = randomBytes(32).toString('base64');
+      expect(startupProblems(withCron(strongCron), options)).toEqual([]);
+    },
+  );
 
-  it('in the demo, a short CRON_SECRET is still accepted', () => {
-    const config = parseConfig({
-      ...base,
-      DEMO_MODE: 'true',
-      MESSAGING_PROVIDER: 'demo',
-      JOBS_DRIVER: 'http',
-      CRON_SECRET: 'x',
-    });
-    expect(startupProblems(config, { twoFactorAvailable: false })).toEqual([]);
-  });
+  it.each(['true', 'false'])(
+    'with DEMO_MODE=%s, refuses a short or example DEMO_RESET_SECRET, and accepts a strong one',
+    (DEMO_MODE) => {
+      const withReset = (DEMO_RESET_SECRET: string) =>
+        parseConfig({
+          ...base,
+          DEMO_MODE,
+          MESSAGING_PROVIDER: DEMO_MODE === 'true' ? 'demo' : 'email',
+          DEMO_RESET_SECRET,
+        });
+      const options = { twoFactorAvailable: true };
+      for (const weak of ['x', 'troque-me', 'b'.repeat(31)]) {
+        expect(startupProblems(withReset(weak), options)).toEqual([
+          expect.stringContaining('DEMO_RESET_SECRET'),
+        ]);
+      }
+      expect(startupProblems(withReset(randomBytes(32).toString('base64')), options)).toEqual([]);
+    },
+  );
 
   it('refuses a RATE_LIMIT_SECRET equal to SESSION_SECRET', () => {
     const config = { ...production, rateLimitSecret: production.sessionSecret };
