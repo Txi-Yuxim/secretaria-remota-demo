@@ -402,10 +402,20 @@ describe('never clinical guidance (rule 3)', () => {
     expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
   });
 
-  it('does not answer an FAQ when the message asks "posso", "devo" or "tomar" beyond its question', async () => {
-    const { replies } = await say('Posso comer antes da consulta online?');
+  it('does not answer an FAQ when the message asks for advice ("perigoso", "grave") beyond its question', async () => {
+    const { replies } = await say('É perigoso fazer a consulta online?');
     expect(replies).toEqual(firstAnswer(TEXTS.handoffClinical));
     expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it.each([
+    ['Posso pagar com pix?', 3],
+    ['Preciso pagar no cartão?', 3],
+    ['Posso comer antes da consulta online?', 4],
+  ])('"posso", "preciso" or "devo" alone do not block the FAQ: "%s"', async (text, i) => {
+    const { replies } = await say(text);
+    expect(replies).toEqual(firstAnswer(DEMO_FAQ[i]!.answer, TEXTS.menuHint));
+    expect(await activeHandoff()).toBeNull();
   });
 
   it('still answers an FAQ whose approved question has the same word', async () => {

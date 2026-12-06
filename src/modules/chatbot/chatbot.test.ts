@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEmergency, readFlow, TEXTS } from './bot';
+import { asksBeyond, isEmergency, readFlow, TEXTS } from './bot';
 import { DEMO_CHATBOT_SETTINGS, DEMO_FAQ } from './demo-content';
 import { matchFaq, parseFaqForm } from './faq';
 import {
@@ -50,6 +50,25 @@ describe('keyword matching', () => {
       'Falta de ar',
       'sangramento',
     ]);
+  });
+});
+
+describe('FAQ advice guard', () => {
+  const online = { question: 'Como funciona a consulta online?', keywords: ['online'] };
+  const health = ['remédio*', 'dor'];
+
+  it('"posso", "preciso" and "devo" block an FAQ answer only next to a health word', () => {
+    expect(asksBeyond('Posso levar remédios na consulta online?', online, health)).toBe(true);
+    expect(asksBeyond('Devo ir com dor para a consulta online?', online, health)).toBe(true);
+    expect(asksBeyond('Posso levar o notebook na consulta online?', online, health)).toBe(false);
+    expect(asksBeyond('Preciso de internet boa na consulta online?', online, health)).toBe(false);
+  });
+
+  it('other advice words block it whenever the approved question does not have them', () => {
+    expect(asksBeyond('É perigoso fazer a consulta online?', online, health)).toBe(true);
+    expect(asksBeyond('É normal a consulta online?', online, health)).toBe(true);
+    const normal = { question: 'É normal atrasar?', keywords: ['atrasar'] };
+    expect(asksBeyond('é normal atrasar?', normal, health)).toBe(false);
   });
 });
 

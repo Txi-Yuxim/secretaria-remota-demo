@@ -597,23 +597,16 @@ function isMenuCommand(text: string): boolean {
 }
 
 /**
- * What the bot does with one message from the patient. Reads the agenda and may book, move or
- * cancel through the booking module (same rules as the public page and the secure link), all in
- * the caller's transaction.
+ * "Posso", "preciso", "devo": common in plain questions ("Posso pagar com pix?"), so alone they
+ * never block an FAQ answer; only next to a health word (the words that go straight to a person).
  */
+const MODAL_WORDS = ['posso', 'podemos', 'devo', 'deve', 'devemos', 'preciso', 'precisa'];
+
 /**
- * Words of a request for advice ("posso comer antes?", "devo parar?"). An FAQ answer only fits
- * such a message if its approved question has the same word; otherwise a person answers, so an
- * approved text never reads as advice it was not written for (rule 3).
+ * Words of a request for advice ("é perigoso?", "devo parar?"). An FAQ answer only fits such a
+ * message if its approved question has the same word; otherwise a person answers.
  */
 const ADVICE_WORDS = [
-  'posso',
-  'podemos',
-  'devo',
-  'deve',
-  'devemos',
-  'preciso',
-  'precisa',
   'tomar',
   'tomo',
   'tomando',
@@ -625,7 +618,18 @@ const ADVICE_WORDS = [
   'faz mal',
 ];
 
-function asksBeyond(text: string, faq: { question: string; keywords: string[] }): boolean {
+/**
+ * Whether a message the FAQ matched asks for advice the approved question was not written for,
+ * so a person answers instead (rule 3): a modal word together with a health word, or an advice
+ * word the question does not have. Today a health word already hands over before the FAQ (step
+ * 4); this keeps the FAQ safe even if that order changes.
+ */
+export function asksBeyond(
+  text: string,
+  faq: { question: string; keywords: readonly string[] },
+  healthWords: readonly string[],
+): boolean {
+  if (matchesAny(text, MODAL_WORDS) && matchesAny(text, healthWords)) return true;
   const approved = normalizeText([faq.question, ...faq.keywords].join(' '));
   return matchedKeywords(text, ADVICE_WORDS).some((word) => !containsKeyword(approved, word));
 }
@@ -647,6 +651,11 @@ export function failureOutcome(state: BotState['state']): BotOutcome {
   return handoff('error', state === 'bot' ? [TEXTS.handoffError] : []);
 }
 
+/**
+ * What the bot does with one message from the patient. Reads the agenda and may book, move or
+ * cancel through the booking module (same rules as the public page and the secure link), all in
+ * the caller's transaction.
+ */
 export async function runBot(
   text: string,
   current: BotState,
@@ -693,7 +702,8 @@ export async function runBot(
   if (matchesAny(text, BOOK_WORDS)) return startBooking(ctx);
   // 8. An approved answer, unless the message asks for advice its question does not ask.
   const faq = matchFaq(text, await activeFaqs(ctx));
-  if (faq && asksBeyond(text, faq)) return handoff('clinical', [TEXTS.handoffClinical]);
+  if (faq && asksBeyond(text, faq, settings.humanKeywords))
+    return handoff('clinical', [TEXTS.handoffClinical]);
   if (faq) return said([faq.answer, TEXTS.menuHint], null);
 
   // 9. Not understood. Twice in a row: a person takes over (section 8).
