@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { digestCode } from '@/shared/logger';
 
 /**
@@ -33,9 +34,9 @@ export function ErrorNotice({
           Tentar de novo
         </button>
       )}
-      <a href="/" className="text-brand-700 underline">
+      <Link href="/" className="text-brand-700 underline">
         Voltar ao início
-      </a>
+      </Link>
     </main>
   );
 }

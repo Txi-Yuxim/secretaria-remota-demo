@@ -12,5 +12,6 @@ export default defineConfig([
     'drizzle/**',
     'playwright-report/**',
     'test-results/**',
+    'dist/**',
   ]),
 ]);
