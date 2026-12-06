@@ -173,6 +173,36 @@ Assinar o acordo de manutenção, responsabilidade e LGPD com a médica antes de
 
 Manter a demonstração no ar com outro endereço e dados fictícios (`docs/DEPLOY-VERCEL.md`), sem nenhuma variável, conta ou chave da produção.
 
+## Service worker (PWA): atualizar ou tirar do ar
+
+O service worker (`public/sw.js`) só guarda em cache `/_next/static/` e `/icons/`; páginas, API, painel e links de consulta vão sempre à rede. Ele é atualizado sozinho: `/sw.js` vai com `Cache-Control: no-cache`, o navegador confere se mudou a cada navegação, e a versão nova assume na hora (`skipWaiting` e `clients.claim`) e apaga os caches de nomes antigos.
+
+Para **tirar do ar** (por exemplo, se um cache causar problema), em um único deploy:
+
+1. Tirar o registro: remover `<ServiceWorkerRegistration />` de `src/app/layout.tsx`, para nenhum navegador registrar de novo.
+2. Trocar o conteúdo de `public/sw.js` por um que limpa os caches e se desregistra:
+
+   ```js
+   // Desliga o service worker: apaga os caches dele, se desregistra e recarrega as abas abertas.
+   self.addEventListener('install', () => self.skipWaiting());
+   self.addEventListener('activate', (event) => {
+     event.waitUntil(
+       (async () => {
+         for (const key of await caches.keys()) await caches.delete(key);
+         await self.registration.unregister();
+         for (const client of await self.clients.matchAll({ type: 'window' })) {
+           client.navigate(client.url);
+         }
+       })(),
+     );
+   });
+   ```
+
+3. Atualizar os testes do service worker (`src/app/service-worker.test.ts` e o e2e de PWA) para o novo comportamento.
+4. **Manter esse `sw.js` publicado por vários meses.** Se `/sw.js` passar a responder 404, o navegador mantém o service worker antigo instalado: só o arquivo novo o desliga, na próxima visita de cada pessoa.
+
+Sem isso, cada pessoa ainda pode tirar o app sozinha: desinstalar o app do celular, ou, no navegador, limpar os dados do site.
+
 ## Pendências antes do primeiro paciente real
 
 Itens em aberto na seção 14 do `CLAUDE.md`:

@@ -128,4 +128,5 @@ As tarefas do dia a dia (avisos, lembretes, ofertas da lista de espera) **não**
 - **Trocar um segredo:** edite a variável na Vercel e faça **Redeploy**. Trocar `SESSION_SECRET` desconecta todo mundo e invalida os links de consulta já mostrados (na demonstração não faz mal).
 - **Logs:** a Vercel guarda os logs de requisição pelo prazo do plano gratuito. Eles contêm os caminhos `/consulta/<token>` de consultas fictícias; nenhum dado real deve existir na demonstração.
 - **Limites do plano gratuito:** banco que dorme (primeira página lenta), poucas conexões, armazenamento pequeno (o reset diário mantém o banco pequeno) e um cron por dia. Nada disso pede cartão; se algum limite for atingido, a demonstração fica lenta ou fora do ar até o mês virar, sem cobrança.
+- **Service worker:** como atualizar ou tirar do ar, em `docs/MIGRATION.md` (seção "Service worker").
 - **Domínio próprio:** não usar na demonstração (custo zero, endereço `*.vercel.app`). A produção vai para um servidor próprio, no nome da médica: `docs/MIGRATION.md`.
