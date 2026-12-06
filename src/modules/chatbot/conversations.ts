@@ -350,6 +350,9 @@ export async function receiveMessage(
       .update(conversations)
       .set({
         state,
+        // Waiting for a person means nobody has it: an emergency in a taken chat clears who had
+        // it, so the inbox never shows it as looked after until someone takes it again.
+        ...(state === 'waiting_human' ? { takenBy: null } : {}),
         flow: outcome.flow,
         missCount: outcome.missCount,
         lastInboundAt: ctx.now,

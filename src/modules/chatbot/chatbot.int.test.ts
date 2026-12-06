@@ -233,6 +233,20 @@ describe('emergency (rule 4)', () => {
     }
   });
 
+  it('in a conversation someone took, clears who has it: nobody looks after it until taken again', async () => {
+    await say('oi');
+    const c = await conversationOf();
+    await takeConversation(c.id, team);
+    expect((await conversationOf()).takenBy).toBe(team.actor.userId);
+    await say('dor no peito');
+    expect(await conversationOf()).toMatchObject({ state: 'waiting_human', takenBy: null });
+    const [summary] = await listConversations({ actor: system });
+    expect(summary).toMatchObject({ id: c.id, takenByName: null, handoffReason: 'emergency' });
+    // Taking it again works as usual.
+    await takeConversation(c.id, team);
+    expect(await conversationOf()).toMatchObject({ state: 'human', takenBy: team.actor.userId });
+  });
+
   it('an overdose of medicines raises the red alert, not a plain clinical hand-off', async () => {
     const { replies } = await say('tomei todos os remédios');
     expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
