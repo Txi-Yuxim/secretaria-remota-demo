@@ -1,0 +1,57 @@
+import { describeErrorSafely, digestCode, redact, redactString } from './logger';
+
+/**
+ * What the server prints never carries a full phone, e-mail, CPF or the message of an error
+ * (CLAUDE.md, section 9): a failed query's message holds every parameter (names, link tokens).
+ * Next.js prints the errors that escape pages, route handlers and server actions itself, with
+ * `console.error(error)`, outside our logger; `installSafeConsole` (instrumentation.ts) makes
+ * those prints, and any other, go through the same rules.
+ */
+
+const STACK_FRAME = /^\s+at /;
+const MAX_FRAMES = 10;
+/** Everything from a failed query's text on (Drizzle: `Failed query: <sql>\nparams: <values>`). */
+const FAILED_QUERY = /Failed query:[\s\S]*/;
+
+function isErrorLike(value: unknown): value is Error {
+  return (
+    value instanceof Error ||
+    (typeof value === 'object' &&
+      value !== null &&
+      typeof (value as { message?: unknown }).message === 'string' &&
+      typeof (value as { stack?: unknown }).stack === 'string')
+  );
+}
+
+/** One error as `Class (code) digest=…` plus where it happened: never its message. */
+function describeError(error: Error): string {
+  const digest = digestCode((error as { digest?: unknown }).digest);
+  const head = describeErrorSafely(error) + (digest ? ` digest=${digest}` : '');
+  const frames = (error.stack ?? '')
+    .split('\n')
+    .filter((line) => STACK_FRAME.test(line))
+    .slice(0, MAX_FRAMES);
+  return [head, ...frames].join('\n');
+}
+
+export function sanitizeConsoleArg(value: unknown): unknown {
+  if (isErrorLike(value)) return describeError(value);
+  if (typeof value === 'string')
+    return redactString(value.replace(FAILED_QUERY, '[consulta omitida]'));
+  if (typeof value === 'object' && value !== null) return redact(value);
+  return value;
+}
+
+type ConsoleLike = Pick<Console, 'error' | 'warn'>;
+const INSTALLED = Symbol.for('secretaria.safeConsole');
+
+/** Wraps `console.error` and `console.warn` of `target` (once). */
+export function installSafeConsole(target: ConsoleLike = console): void {
+  const marked = target as ConsoleLike & { [INSTALLED]?: true };
+  if (marked[INSTALLED]) return;
+  for (const level of ['error', 'warn'] as const) {
+    const original = target[level].bind(target);
+    target[level] = (...args: unknown[]) => original(...args.map(sanitizeConsoleArg));
+  }
+  marked[INSTALLED] = true;
+}

@@ -24,7 +24,7 @@ const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const CPF_PATTERN = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
 const PHONE_PATTERN = /\+?\d[\d\s().-]{7,}\d/g;
 
-function redactString(value: string): string {
+export function redactString(value: string): string {
   return value
     .replace(EMAIL_PATTERN, (match) => maskEmail(match))
     .replace(CPF_PATTERN, (match) => maskCpf(match))
@@ -61,6 +61,18 @@ export function errorSummary(error: unknown): ErrorSummary {
     current = (current as { cause?: unknown }).cause;
   }
   return summary;
+}
+
+const SAFE_DIGEST = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * The short code of an error's `digest` (Next.js), the one the error page shows, so a visitor's
+ * report can be matched with the log. Numeric digests go to base 36: as long runs of digits they
+ * would be masked as phone numbers. Anything that is not a plain code gives undefined.
+ */
+export function digestCode(digest: unknown): string | undefined {
+  if (typeof digest !== 'string' || !SAFE_DIGEST.test(digest)) return undefined;
+  return /^\d{1,30}$/.test(digest) ? BigInt(digest).toString(36) : digest;
 }
 
 /** One line for a stored error: `DrizzleQueryError (23505)`. */

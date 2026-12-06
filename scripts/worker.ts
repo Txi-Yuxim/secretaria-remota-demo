@@ -6,9 +6,13 @@ import { getConfig } from '@/shared/config/env';
 import { closeDb, getDb } from '@/shared/db/client';
 import { appNow } from '@/shared/demo/clock';
 import { logger } from '@/shared/logger';
+import { installSafeConsole } from '@/shared/safe-console';
 import { assertSafeStartup } from '@/shared/startup';
 
 const INTERVAL_MS = 60_000;
+
+// Whatever is printed (an unexpected error included) never carries personal data or a message.
+installSafeConsole();
 
 const config = getConfig();
 if (config.jobsDriver !== 'worker') {
