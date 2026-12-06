@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
-import { parseConfig } from './config/env';
-import { startupProblems } from './startup';
+import { describe, expect, it, vi } from 'vitest';
+import { ConfigError, parseConfig } from './config/env';
+import { runStartupChecks, startupProblems } from './startup';
 
 const strong = {
   SESSION_SECRET: randomBytes(32).toString('base64'),
@@ -116,5 +116,42 @@ describe('startupProblems', () => {
   it('also refuses empty secrets in demo mode', () => {
     const config = { ...demo, sessionSecret: '', rateLimitSecret: '', encryptionKey: '' };
     expect(startupProblems(config, { twoFactorAvailable: false })).toHaveLength(3);
+  });
+});
+
+describe('runStartupChecks (instrumentation.ts)', () => {
+  const deps = (check: () => Promise<unknown>) => ({
+    check,
+    exit: vi.fn<(code: number) => void>(),
+    log: vi.fn<(line: string) => void>(),
+  });
+
+  it('ends the process with an error when a check fails: Next.js alone would keep it up', async () => {
+    const d = deps(async () => {
+      throw new ConfigError(['Com DEMO_MODE=false o 2FA é obrigatório.']);
+    });
+    await runStartupChecks(d);
+    expect(d.exit).toHaveBeenCalledWith(1);
+    expect(d.log.mock.calls.join(' | ')).toContain('Com DEMO_MODE=false o 2FA é obrigatório.');
+  });
+
+  it('prints only the class and code of any other error, never its message', async () => {
+    const d = deps(async () => {
+      throw Object.assign(new Error('connect failed for postgres://user:segredo@db'), {
+        code: 'ECONNREFUSED',
+      });
+    });
+    await runStartupChecks(d);
+    expect(d.exit).toHaveBeenCalledWith(1);
+    const printed = d.log.mock.calls.join(' | ');
+    expect(printed).toContain('Error (ECONNREFUSED)');
+    expect(printed).not.toContain('segredo');
+  });
+
+  it('lets a safe config start', async () => {
+    const d = deps(async () => ({}));
+    await runStartupChecks(d);
+    expect(d.exit).not.toHaveBeenCalled();
+    expect(d.log).not.toHaveBeenCalled();
   });
 });
