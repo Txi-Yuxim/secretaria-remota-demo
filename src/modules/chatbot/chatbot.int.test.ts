@@ -416,9 +416,20 @@ describe('never clinical guidance (rule 3)', () => {
   });
 
   it.each([
+    'Posso comer antes da consulta online?',
+    'Preciso de jejum para a consulta online?',
+    'Posso beber antes da consulta online?',
+    'Posso dirigir depois da consulta online?',
+  ])('food, drink, fasting or driving before or after goes to a person: "%s"', async (text) => {
+    const { replies } = await say(text);
+    expect(replies).toEqual(firstAnswer(TEXTS.handoffClinical));
+    expect(await activeHandoff()).toMatchObject({ reason: 'clinical' });
+  });
+
+  it.each([
     ['Posso pagar com pix?', 3],
     ['Preciso pagar no cartão?', 3],
-    ['Posso comer antes da consulta online?', 4],
+    ['Posso usar o celular na consulta online?', 4],
   ])('"posso", "preciso" or "devo" alone do not block the FAQ: "%s"', async (text, i) => {
     const { replies } = await say(text);
     expect(replies).toEqual(firstAnswer(DEMO_FAQ[i]!.answer, TEXTS.menuHint));

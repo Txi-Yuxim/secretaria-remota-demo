@@ -603,10 +603,15 @@ function isMenuCommand(text: string): boolean {
 const MODAL_WORDS = ['posso', 'podemos', 'devo', 'deve', 'devemos', 'preciso', 'precisa'];
 
 /**
- * Words of a request for advice ("é perigoso?", "devo parar?"). An FAQ answer only fits such a
- * message if its approved question has the same word; otherwise a person answers.
+ * Words of a request for advice ("é perigoso?", "devo parar?", "posso comer antes?"). An FAQ
+ * answer only fits such a message if its approved question has the same word; otherwise a person
+ * answers. Eating, drinking, fasting and driving before or after are advice too.
  */
 const ADVICE_WORDS = [
+  'comer',
+  'beber',
+  'jejum',
+  'dirigir',
   'tomar',
   'tomo',
   'tomando',

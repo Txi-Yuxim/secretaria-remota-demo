@@ -67,6 +67,11 @@ describe('FAQ advice guard', () => {
   it('other advice words block it whenever the approved question does not have them', () => {
     expect(asksBeyond('É perigoso fazer a consulta online?', online, health)).toBe(true);
     expect(asksBeyond('É normal a consulta online?', online, health)).toBe(true);
+    for (const word of ['comer', 'beber', 'jejum', 'dirigir']) {
+      expect(asksBeyond(`Consulta online: posso ${word}?`, online, health)).toBe(true);
+    }
+    const fasting = { question: 'Precisa de jejum?', keywords: ['jejum'] };
+    expect(asksBeyond('precisa de jejum?', fasting, health)).toBe(false);
     const normal = { question: 'É normal atrasar?', keywords: ['atrasar'] };
     expect(asksBeyond('é normal atrasar?', normal, health)).toBe(false);
   });
