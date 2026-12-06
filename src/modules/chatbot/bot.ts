@@ -597,12 +597,6 @@ function isMenuCommand(text: string): boolean {
 }
 
 /**
- * "Posso", "preciso", "devo": common in plain questions ("Posso pagar com pix?"), so alone they
- * never block an FAQ answer; only next to a health word (the words that go straight to a person).
- */
-const MODAL_WORDS = ['posso', 'podemos', 'devo', 'deve', 'devemos', 'preciso', 'precisa'];
-
-/**
  * Words of a request for advice ("é perigoso?", "devo parar?", "posso comer antes?"). An FAQ
  * answer only fits such a message if its approved question has the same word; otherwise a person
  * answers. Eating, drinking, fasting and driving before or after are advice too.
@@ -624,17 +618,15 @@ const ADVICE_WORDS = [
 ];
 
 /**
- * Whether a message the FAQ matched asks for advice the approved question was not written for,
- * so a person answers instead (rule 3): a modal word together with a health word, or an advice
- * word the question does not have. Today a health word already hands over before the FAQ (step
- * 4); this keeps the FAQ safe even if that order changes.
+ * Whether a message the FAQ matched asks for advice the approved question was not written for
+ * (an advice word the question does not have), so a person answers instead (rule 3). "Posso",
+ * "preciso" or "devo" alone never block ("Posso pagar com pix?"), and next to a health word the
+ * message never gets here: step 4 of `runBot` hands it over before the FAQ.
  */
 export function asksBeyond(
   text: string,
   faq: { question: string; keywords: readonly string[] },
-  healthWords: readonly string[],
 ): boolean {
-  if (matchesAny(text, MODAL_WORDS) && matchesAny(text, healthWords)) return true;
   const approved = normalizeText([faq.question, ...faq.keywords].join(' '));
   return matchedKeywords(text, ADVICE_WORDS).some((word) => !containsKeyword(approved, word));
 }
@@ -720,8 +712,7 @@ export async function runBot(
   if (matchesAny(text, BOOK_WORDS)) return startBooking(ctx);
   // 8. An approved answer, unless the message asks for advice its question does not ask.
   const faq = matchFaq(text, await activeFaqs(ctx));
-  if (faq && asksBeyond(text, faq, settings.humanKeywords))
-    return handoff('clinical', [TEXTS.handoffClinical]);
+  if (faq && asksBeyond(text, faq)) return handoff('clinical', [TEXTS.handoffClinical]);
   if (faq) return said([faq.answer, TEXTS.menuHint], null);
 
   // 9. Not understood. Twice in a row: a person takes over (section 8).

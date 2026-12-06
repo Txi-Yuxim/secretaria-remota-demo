@@ -55,25 +55,24 @@ describe('keyword matching', () => {
 
 describe('FAQ advice guard', () => {
   const online = { question: 'Como funciona a consulta online?', keywords: ['online'] };
-  const health = ['remédio*', 'dor'];
 
-  it('"posso", "preciso" and "devo" block an FAQ answer only next to a health word', () => {
-    expect(asksBeyond('Posso levar remédios na consulta online?', online, health)).toBe(true);
-    expect(asksBeyond('Devo ir com dor para a consulta online?', online, health)).toBe(true);
-    expect(asksBeyond('Posso levar o notebook na consulta online?', online, health)).toBe(false);
-    expect(asksBeyond('Preciso de internet boa na consulta online?', online, health)).toBe(false);
+  it('"posso", "preciso" and "devo" alone never block an FAQ answer', () => {
+    // Next to a health word ("remédios", "dor"), step 4 hands over before the FAQ (int tests).
+    expect(asksBeyond('Posso levar o notebook na consulta online?', online)).toBe(false);
+    expect(asksBeyond('Preciso de internet boa na consulta online?', online)).toBe(false);
+    expect(asksBeyond('Devo entrar antes na consulta online?', online)).toBe(false);
   });
 
   it('other advice words block it whenever the approved question does not have them', () => {
-    expect(asksBeyond('É perigoso fazer a consulta online?', online, health)).toBe(true);
-    expect(asksBeyond('É normal a consulta online?', online, health)).toBe(true);
+    expect(asksBeyond('É perigoso fazer a consulta online?', online)).toBe(true);
+    expect(asksBeyond('É normal a consulta online?', online)).toBe(true);
     for (const word of ['comer', 'beber', 'jejum', 'dirigir']) {
-      expect(asksBeyond(`Consulta online: posso ${word}?`, online, health)).toBe(true);
+      expect(asksBeyond(`Consulta online: posso ${word}?`, online)).toBe(true);
     }
     const fasting = { question: 'Precisa de jejum?', keywords: ['jejum'] };
-    expect(asksBeyond('precisa de jejum?', fasting, health)).toBe(false);
+    expect(asksBeyond('precisa de jejum?', fasting)).toBe(false);
     const normal = { question: 'É normal atrasar?', keywords: ['atrasar'] };
-    expect(asksBeyond('é normal atrasar?', normal, health)).toBe(false);
+    expect(asksBeyond('é normal atrasar?', normal)).toBe(false);
   });
 });
 
