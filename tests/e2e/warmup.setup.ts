@@ -56,4 +56,6 @@ setup('warm up the server', async ({ request }) => {
   // Without the CRON_SECRET bearer: refused before running anything.
   const jobs = await request.get('/api/jobs/run', { timeout: 120_000 });
   expect(jobs.status(), '/api/jobs/run').toBe(401);
+  const reset = await request.get('/api/demo/reset', { timeout: 120_000 });
+  expect(reset.status(), '/api/demo/reset').toBe(401);
 });

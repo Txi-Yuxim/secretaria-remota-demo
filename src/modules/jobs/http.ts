@@ -1,18 +1,13 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { getConfig, type AppConfig } from '@/shared/config/env';
 import { appNow } from '@/shared/demo/clock';
-import { clientIpFrom, jsonResponse } from '@/shared/http/request';
+import { clientIpFrom, isAuthorizedBearer, jsonResponse } from '@/shared/http/request';
 import { logger } from '@/shared/logger';
 import { hitRateLimit } from '@/shared/rate-limit/policies';
 import { runDueJobs } from './index';
 
 /** Constant-time comparison of a bearer token with CRON_SECRET. */
 export function isAuthorizedCron(header: string | null, secret: string | undefined): boolean {
-  if (!secret || !header) return false;
-  const match = /^Bearer (.+)$/.exec(header.trim());
-  if (!match) return false;
-  const digest = (value: string) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(match[1]!), digest(secret));
+  return isAuthorizedBearer(header, secret);
 }
 
 /**

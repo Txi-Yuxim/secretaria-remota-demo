@@ -24,6 +24,8 @@ export const RATE_LIMITS = {
   panelAction: { limit: 120, windowSeconds: 60 },
   /** The demo's "Avançar o tempo" and "Voltar ao horário real" buttons. */
   demoClock: { limit: 10, windowSeconds: 10 * 60 },
+  /** "Restaurar demonstração" and /api/demo/reset (also one reset a minute for everyone). */
+  demoReset: { limit: 5, windowSeconds: 60 * 60 },
   /** Messages typed in the demo's WhatsApp simulator. */
   demoChatSend: { limit: 40, windowSeconds: 5 * 60 },
   /** The simulator asking for new messages (it polls every few seconds). */

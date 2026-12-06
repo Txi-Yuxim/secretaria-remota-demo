@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 /**
  * Plain Web `Request`/`Headers` helpers for route handlers. Nothing here depends on Next.js
  * request context, so the public API routes can be tested by calling them with a `Request`.
@@ -75,4 +77,16 @@ export function jsonResponse(status: number, body: unknown, headers: HeadersInit
     status,
     headers: { 'Cache-Control': 'no-store', ...headers },
   });
+}
+
+/**
+ * `Authorization: Bearer <secret>`, compared in constant time (hashes of equal length). An unset
+ * or empty secret never matches.
+ */
+export function isAuthorizedBearer(header: string | null, secret: string | undefined): boolean {
+  if (!secret || !header) return false;
+  const match = /^Bearer (.+)$/.exec(header.trim());
+  if (!match) return false;
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(match[1]!), digest(secret));
 }
