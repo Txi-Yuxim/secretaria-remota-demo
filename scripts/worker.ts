@@ -6,6 +6,7 @@ import { getConfig } from '@/shared/config/env';
 import { closeDb, getDb } from '@/shared/db/client';
 import { appNow } from '@/shared/demo/clock';
 import { logger } from '@/shared/logger';
+import { installFatalErrorHandlers } from '@/shared/fatal-errors';
 import { installSafeConsole } from '@/shared/safe-console';
 import { runStartupChecks } from '@/shared/startup';
 
@@ -13,6 +14,8 @@ const INTERVAL_MS = 60_000;
 
 // Whatever is printed (an unexpected error included) never carries personal data or a message.
 installSafeConsole();
+// An unhandled error is logged the same way and ends the worker with code 1 (Docker restarts it).
+installFatalErrorHandlers();
 
 const config = getConfig();
 if (config.jobsDriver !== 'worker') {
