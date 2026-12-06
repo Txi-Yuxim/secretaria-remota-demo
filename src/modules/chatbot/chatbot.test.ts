@@ -314,6 +314,33 @@ describe('emergency detection (rule 4)', () => {
     expect(emergency(text)).toBe(false);
   });
 
+  it('finds an expression with up to 2 words between its words, in order', () => {
+    const settings = { ...DEMO_CHATBOT_SETTINGS, emergencyKeywords: ['dor no peito'] };
+    expect(isEmergency('dor forte no peito', settings)).toBe(true);
+    expect(isEmergency('dor muito forte no meu peito', settings)).toBe(true);
+    expect(isEmergency('dor bem muito forte no peito', settings)).toBe(false);
+    expect(isEmergency('no peito uma dor', settings)).toBe(false);
+  });
+
+  it('reads common abbreviations, missing spaces and 0 for o', () => {
+    const settings = {
+      ...DEMO_CHATBOT_SETTINGS,
+      emergencyKeywords: ['não consigo respirar', 'quero morrer', 'falta de ar', 'estou caindo'],
+    };
+    expect(isEmergency('n consigo respirar', settings)).toBe(true);
+    expect(isEmergency('q morrer', settings)).toBe(true);
+    expect(isEmergency('qro morrer', settings)).toBe(true);
+    expect(isEmergency('kero morrer', settings)).toBe(true);
+    expect(isEmergency('to caindo', settings)).toBe(true);
+    expect(isEmergency('falta d ar', settings)).toBe(true);
+    expect(isEmergency('faltadear', settings)).toBe(true);
+    expect(isEmergency('falta dear', settings)).toBe(true);
+    expect(isEmergency('nã0 consigo respirar', settings)).toBe(true);
+    // Joined words count only from the start to the end of words: never inside a word.
+    expect(isEmergency('afaltadearte', settings)).toBe(false);
+    expect(isEmergency('falta de argumento', settings)).toBe(false);
+  });
+
   it('accepts one typo only in words of 5 letters or more', () => {
     const settings = { ...DEMO_CHATBOT_SETTINGS, emergencyKeywords: ['dor no peito', 'ar'] };
     expect(isEmergency('dor no peto', settings)).toBe(true);

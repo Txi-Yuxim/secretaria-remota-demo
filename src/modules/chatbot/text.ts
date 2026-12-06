@@ -63,6 +63,31 @@ export function withinOneTypo(a: string, b: string): boolean {
 const EMERGENCY_PREFIX_MIN = 3;
 /** Shortest word an emergency keyword word matches with one typo. */
 const EMERGENCY_TYPO_MIN = 5;
+/** Words of the message allowed between two words of an emergency expression. */
+const EMERGENCY_MAX_GAP = 2;
+/** Shortest expression, written without spaces, that one fused word matches with one typo. */
+const EMERGENCY_JOINED_TYPO_MIN = 8;
+
+/** Abbreviations read as the full word, only to look for emergencies ("n consigo respirar"). */
+const EMERGENCY_ABBREVIATIONS: Readonly<Record<string, string>> = {
+  n: 'nao',
+  q: 'quero',
+  qro: 'quero',
+  kero: 'quero',
+  to: 'estou',
+  ta: 'esta',
+  pra: 'para',
+  d: 'de',
+};
+
+/** A word as the emergency search compares it: normalized, 0 read as o. */
+function emergencyWord(word: string): string {
+  return word.replace(/0/g, 'o');
+}
+
+function expandAbbreviation(word: string): string {
+  return EMERGENCY_ABBREVIATIONS[word] ?? word;
+}
 
 /** One word of an emergency keyword against one word of the message. */
 function emergencyWordMatches(key: string, word: string): boolean {
@@ -76,22 +101,110 @@ function emergencyWordMatches(key: string, word: string): boolean {
   return false;
 }
 
-/**
- * Whether any emergency keyword is in `text`. Wider than `matchesAny`, only for emergencies
- * (rule 4): each word of a keyword also matches longer words that start with it (3 letters or
- * more: "desmai" in "desmaiei") and, from 5 letters, with one typo ("peto", "pieto" for
- * "peito"). A missed emergency costs more than a false alarm, which only calls a person.
- */
-export function matchesEmergency(text: string, keywords: readonly string[]): boolean {
-  const words = normalizeText(text).split(' ');
-  return keywords.some((keyword) => {
-    const keys = normalizeText(keyword.replace(PREFIX_MARK, '')).split(' ').filter(Boolean);
-    if (keys.length === 0) return false;
-    for (let start = 0; start + keys.length <= words.length; start++) {
-      if (keys.every((key, j) => emergencyWordMatches(key, words[start + j]!))) return true;
+interface EmergencyToken {
+  /** Normalized, 0 read as o. */
+  word: string;
+  /** The same, with abbreviations expanded. */
+  expanded: string;
+  /** Where the word is in the original text. */
+  start: number;
+  end: number;
+}
+
+/** The words of the message, with where each one is in the original text. */
+function emergencyTokens(text: string): EmergencyToken[] {
+  const tokens: EmergencyToken[] = [];
+  for (const match of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+    for (const part of normalizeText(match[0]).split(' ')) {
+      if (!part) continue;
+      const word = emergencyWord(part);
+      tokens.push({
+        word,
+        expanded: expandAbbreviation(word),
+        start: match.index,
+        end: match.index + match[0].length,
+      });
     }
-    return false;
-  });
+  }
+  return tokens;
+}
+
+/** Where an emergency keyword was found in the original text (`text.slice(start, end)`). */
+export interface EmergencySpan {
+  start: number;
+  end: number;
+}
+
+/** The keyword's words, in order, each followed by at most EMERGENCY_MAX_GAP other words. */
+function findWithGaps(keys: readonly string[], tokens: readonly EmergencyToken[]): number[] | null {
+  const from = (j: number, first: number, last: number): number[] | null => {
+    for (let i = first; i <= last && i < tokens.length; i++) {
+      if (!emergencyWordMatches(keys[j]!, tokens[i]!.expanded)) continue;
+      if (j === keys.length - 1) return [i];
+      const rest = from(j + 1, i + 1, i + 1 + EMERGENCY_MAX_GAP);
+      if (rest) return [i, ...rest];
+    }
+    return null;
+  };
+  return from(0, 0, tokens.length - 1);
+}
+
+/**
+ * An expression of several words written without (some) spaces: "dornopeito", "falta dear".
+ * Joined message words must equal it exactly, from the start of a word to the end of a word; a
+ * single fused word of 8 letters or more may also have one typo.
+ */
+function findJoined(joined: string, tokens: readonly EmergencyToken[]): [number, number] | null {
+  for (let first = 0; first < tokens.length; first++) {
+    let acc = '';
+    for (let last = first; last < tokens.length; last++) {
+      acc += tokens[last]!.word;
+      if (acc.length > joined.length + 1) break;
+      const fusedTypo =
+        last === first && joined.length >= EMERGENCY_JOINED_TYPO_MIN && withinOneTypo(joined, acc);
+      if (acc === joined || fusedTypo) return [first, last];
+    }
+  }
+  return null;
+}
+
+/**
+ * Where the first emergency keyword is in `text`, or null. Wider than `matchesAny`, only for
+ * emergencies (rule 4), because a missed emergency costs more than a false alarm, which only
+ * calls a person:
+ * - each word of a keyword also matches longer words that start with it (3 letters or more:
+ *   "desmai" in "desmaiei") and, from 5 letters, with one typo ("peto", "pieto" for "peito");
+ * - up to 2 other words may come between the words of an expression ("dor forte no peito");
+ * - common abbreviations are read in full ("n", "q", "qro", "kero", "to", "ta", "pra", "d");
+ * - an expression may be written without spaces ("dornopeito"), and 0 is read as o ("d0r").
+ * No list covers every emergency: the doctor reviews and approves hers (CLAUDE.md, section 14).
+ */
+export function findEmergency(text: string, keywords: readonly string[]): EmergencySpan | null {
+  const tokens = emergencyTokens(text);
+  let found: EmergencySpan | null = null;
+  const keep = (first: number, last: number) => {
+    const span = { start: tokens[first]!.start, end: tokens[last]!.end };
+    if (!found || span.start < found.start) found = span;
+  };
+  for (const keyword of keywords) {
+    const words = normalizeText(keyword.replace(PREFIX_MARK, ''))
+      .split(' ')
+      .filter(Boolean)
+      .map(emergencyWord);
+    if (words.length === 0) continue;
+    const at = findWithGaps(words.map(expandAbbreviation), tokens);
+    if (at) keep(at[0]!, at.at(-1)!);
+    if (words.length > 1) {
+      const joined = findJoined(words.join(''), tokens);
+      if (joined) keep(...joined);
+    }
+  }
+  return found;
+}
+
+/** Whether any emergency keyword is in `text` (see `findEmergency`). */
+export function matchesEmergency(text: string, keywords: readonly string[]): boolean {
+  return findEmergency(text, keywords) !== null;
 }
 
 /** The keywords of `keywords` found in `text`. */
