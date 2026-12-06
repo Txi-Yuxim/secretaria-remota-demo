@@ -85,8 +85,18 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       SMOKE_DB: postgres://postgres@localhost:5432/secretaria_smoke_test
+      # A second database, for the login and CPF smoke tests: the seed saves emergency texts,
+      # which the WhatsApp refusal check below must not find in SMOKE_DB.
+      IMAGE_DB: postgres://postgres@localhost:5432/secretaria_image_test
+      PSQL: docker run --rm --network host postgres:19-alpine psql -v ON_ERROR_STOP=1
     steps:
       - uses: actions/checkout@v7
+      # Node and the dev dependencies run the seed and the smoke scripts outside the images.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - name: Validate docker-compose.prod.yml
         run: |
           cp .env.example .env.production
@@ -135,6 +145,46 @@ jobs:
           if [ "$code" -ne 0 ]; then echo "worker ended with $code after SIGTERM"; exit 1; fi
           if [ "$elapsed" -ge 25 ]; then echo "worker took ${elapsed}s to stop"; exit 1; fi
           docker logs worker 2>&1 | grep -q 'jobs worker stopped' || { echo "no clean stop"; exit 1; }
+      - name: App image signs in for real (argon2id, session cookie, panel) after its own reset
+        run: |
+          $PSQL postgres://postgres@localhost:5432/postgres -c 'CREATE DATABASE secretaria_image_test'
+          docker run --rm --network host -e DATABASE_URL="$IMAGE_DB" secretaria-migrator
+          # First fill as in docs/DEPLOY-VERCEL.md: the seed marks the database "demo".
+          DATABASE_URL="$IMAGE_DB" APP_BASE_URL=http://localhost:3003 DEMO_MODE=true \
+            MESSAGING_PROVIDER=demo node --import tsx scripts/seed.ts
+          reset_secret="$(openssl rand -base64 32)"
+          docker run -d --name app-login --network host \
+            -e PORT=3003 -e DATABASE_URL="$IMAGE_DB" -e APP_BASE_URL=http://localhost:3003 \
+            -e DEMO_MODE=true -e MESSAGING_PROVIDER=demo -e DEMO_RESET_SECRET="$reset_secret" \
+            -e SESSION_SECRET="$(openssl rand -base64 32)" \
+            -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)" \
+            -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            secretaria-app
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3003/entrar > /dev/null; then break; fi
+            sleep 2
+          done
+          # The image's own reset writes the fictitious users again, hashing with argon2id.
+          curl -fsS -X POST -H "Authorization: Bearer $reset_secret" \
+            http://localhost:3003/api/demo/reset | grep -q '"ok":true' \
+            || { docker logs app-login; exit 1; }
+          node test/smoke/login.mjs http://localhost:3003 || { docker logs app-login; exit 1; }
+      - name: CPF encryption in the image (re-encrypted from key A to key B, then decrypted)
+        run: |
+          # The app image cannot write a CPF in any mode that starts today (the demo refuses CPF;
+          # production refuses to start until 2FA, M0): the worker image's key change, the image
+          # code that reads and writes encrypted CPFs, is checked instead.
+          key_a="$(openssl rand -base64 32)"
+          key_b="$(openssl rand -base64 32)"
+          export DATABASE_URL="$IMAGE_DB" APP_BASE_URL=http://localhost:3003 DEMO_MODE=true \
+            MESSAGING_PROVIDER=demo
+          node --import tsx test/smoke/cpf.ts insert "$key_a"
+          docker run --rm --network host \
+            -e DATABASE_URL -e APP_BASE_URL -e DEMO_MODE -e MESSAGING_PROVIDER \
+            -e ENCRYPTION_KEY="$key_b" -e ENCRYPTION_PREVIOUS_KEYS="$key_a" \
+            secretaria-worker node dist/reencrypt.mjs | tee reencrypt.log
+          grep -q 'Recriptografados: 1\.' reencrypt.log
+          node --import tsx test/smoke/cpf.ts check "$key_b"
       - name: Production config without 2FA must refuse to start
         run: |
           docker run -d --name prod --network host \
@@ -151,6 +201,27 @@ jobs:
             exit 1
           fi
           docker logs prod 2>&1 | grep -q '2FA' || { docker logs prod; exit 1; }
+          # Even refused, a start with DEMO_MODE=false marks the unmarked database "production".
+          mode="$($PSQL "$SMOKE_DB" -tAc 'SELECT mode FROM database_mode')"
+          if [ "$mode" != production ]; then echo "database mark: '$mode'"; exit 1; fi
+      - name: The demo must refuse to start on a database marked production
+        run: |
+          set +e
+          timeout 90 docker run --name demo-on-prod --network host \
+            -e PORT=3004 -e DATABASE_URL="$SMOKE_DB" -e APP_BASE_URL=http://localhost:3004 \
+            -e DEMO_MODE=true -e MESSAGING_PROVIDER=demo \
+            -e SESSION_SECRET="$(openssl rand -base64 32)" \
+            -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)" \
+            -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            secretaria-app > demo-on-prod.log 2>&1
+          code=$?
+          set -e
+          cat demo-on-prod.log
+          if [ "$code" -eq 0 ] || [ "$code" -eq 124 ]; then
+            echo "the demo did not end with an error (exit $code)"
+            exit 1
+          fi
+          grep -q 'marcado como produção' demo-on-prod.log
       - name: WhatsApp without the emergency setup must end the app and the worker with an error
         run: |
           # Fresh database: no emergency keywords or text saved (rule 4, CLAUDE.md section 15).
