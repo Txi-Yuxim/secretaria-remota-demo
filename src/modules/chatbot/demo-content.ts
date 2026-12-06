@@ -10,8 +10,10 @@ import type { ChatbotSettings } from './settings';
 export const DEMO_CHATBOT_SETTINGS: ChatbotSettings = {
   enabled: true,
   // Matched also as the start of a longer word, from 5 letters with one typo, with up to 2 words
-  // between the words of an expression, abbreviations and missing spaces (text.ts). Only an
-  // example: no list covers every emergency, and the doctor approves hers.
+  // between the words of an expression, abbreviations and missing spaces (text.ts); in quotes,
+  // only as typed ("não acorda" never takes "não acordo cedo"). Only an example: no list covers
+  // every emergency, and the doctor approves hers. "sangue" alone and "me ajuda" are left out:
+  // "exame de sangue" and "me ajuda a marcar" are everyday messages of a practice.
   emergencyKeywords: [
     'dor no peito',
     'dor nu peito',
@@ -28,8 +30,8 @@ export const DEMO_CHATBOT_SETTINGS: ChatbotSettings = {
     'avc',
     'derrame',
     'boca torta',
-    'apagou',
-    'não acorda',
+    '"apagou"',
+    '"não acorda"',
     'desmaio',
     'desmaiou',
     'desmaiar',
@@ -39,7 +41,11 @@ export const DEMO_CHATBOT_SETTINGS: ChatbotSettings = {
     'sangramento',
     'sangrando',
     'hemorragia',
-    'sangue',
+    'muito sangue',
+    'vomitando sangue',
+    'tossindo sangue',
+    'sangue na urina',
+    'sangue nas fezes',
     'overdose',
     'tomei todos os remédios',
     'tomei muito remédio',
@@ -53,7 +59,6 @@ export const DEMO_CHATBOT_SETTINGS: ChatbotSettings = {
     'vou acabar com tudo',
     'socorro',
     'sos',
-    'me ajuda',
     'emergência',
     'urgência',
     'urgente',

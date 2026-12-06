@@ -22,8 +22,27 @@ export function isPrefixKeyword(keyword: string): boolean {
   return PREFIX_MARK.test(keyword);
 }
 
-/** The keyword as compared: normalized, with a final `*` kept (two lists agree on repeats). */
+/** Straight or curly quotes around the whole keyword: "não acorda", “apagou”. */
+const EXACT_MARK = /^\s*["“”].*["“”]\s*$/su;
+
+/**
+ * Whether a keyword is in quotes: for emergencies, it then matches only as typed, whole words
+ * together, without the start of a longer word, a typo, words in between or joined words.
+ * Elsewhere every keyword already matches whole words, so quotes change nothing there.
+ */
+export function isExactKeyword(keyword: string): boolean {
+  return EXACT_MARK.test(keyword) && keyword.trim().length >= 2;
+}
+
+/**
+ * The keyword as compared: normalized, with a final `*` or the quotes kept (two lists agree on
+ * repeats, and "não acorda" in quotes is not a repeat of the same words without them).
+ */
 export function keywordKey(keyword: string): string {
+  if (isExactKeyword(keyword)) {
+    const key = normalizeText(keyword);
+    return key ? `"${key}"` : key;
+  }
   const key = normalizeText(keyword.replace(PREFIX_MARK, ''));
   return key && isPrefixKeyword(keyword) ? `${key}*` : key;
 }
@@ -149,6 +168,14 @@ function findWithGaps(keys: readonly string[], tokens: readonly EmergencyToken[]
   return from(0, 0, tokens.length - 1);
 }
 
+/** An expression in quotes: the same words, together, as typed (abbreviations still read). */
+function findExact(keys: readonly string[], tokens: readonly EmergencyToken[]): number | null {
+  for (let first = 0; first + keys.length <= tokens.length; first++) {
+    if (keys.every((key, j) => tokens[first + j]!.expanded === key)) return first;
+  }
+  return null;
+}
+
 /**
  * An expression of several words written without (some) spaces: "dornopeito", "falta dear".
  * Joined message words must equal it exactly, from the start of a word to the end of a word; a
@@ -176,7 +203,8 @@ function findJoined(joined: string, tokens: readonly EmergencyToken[]): [number,
  *   "desmai" in "desmaiei") and, from 5 letters, with one typo ("peto", "pieto" for "peito");
  * - up to 2 other words may come between the words of an expression ("dor forte no peito");
  * - common abbreviations are read in full ("n", "q", "qro", "kero", "to", "ta", "pra", "d");
- * - an expression may be written without spaces ("dornopeito"), and 0 is read as o ("d0r").
+ * - an expression may be written without spaces ("dornopeito"), and 0 is read as o ("d0r");
+ * - a keyword in quotes ("não acorda") is exact: none of the above but abbreviations and 0 for o.
  * No list covers every emergency: the doctor reviews and approves hers (CLAUDE.md, section 14).
  */
 export function findEmergency(text: string, keywords: readonly string[]): EmergencySpan | null {
@@ -187,11 +215,17 @@ export function findEmergency(text: string, keywords: readonly string[]): Emerge
     if (!found || span.start < found.start) found = span;
   };
   for (const keyword of keywords) {
-    const words = normalizeText(keyword.replace(PREFIX_MARK, ''))
+    const exact = isExactKeyword(keyword);
+    const words = normalizeText(exact ? keyword : keyword.replace(PREFIX_MARK, ''))
       .split(' ')
       .filter(Boolean)
       .map(emergencyWord);
     if (words.length === 0) continue;
+    if (exact) {
+      const at = findExact(words.map(expandAbbreviation), tokens);
+      if (at !== null) keep(at, at + words.length - 1);
+      continue;
+    }
     const at = findWithGaps(words.map(expandAbbreviation), tokens);
     if (at) keep(at[0]!, at.at(-1)!);
     if (words.length > 1) {

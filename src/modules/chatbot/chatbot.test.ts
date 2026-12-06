@@ -345,6 +345,36 @@ describe('emergency detection (rule 4)', () => {
     expect(isEmergency('falta de argumento', settings)).toBe(false);
   });
 
+  it('an expression in quotes is exact: whole words, together, no typo, no longer word', () => {
+    const settings = {
+      ...DEMO_CHATBOT_SETTINGS,
+      emergencyKeywords: ['"não acorda"', '“apagou”'],
+    };
+    for (const text of ['minha mãe não acorda', 'NAO ACORDA!', 'n acorda', 'ele apagou']) {
+      expect(isEmergency(text, settings)).toBe(true);
+    }
+    for (const text of [
+      'não acordo cedo',
+      'não acordaram ainda',
+      'não quer acorda',
+      'naoacorda',
+      'apagouu',
+      'apagoi',
+      'a luz apagava',
+    ]) {
+      expect(isEmergency(text, settings)).toBe(false);
+    }
+  });
+
+  it('keeps an exact expression and the same words without quotes as two entries', () => {
+    expect(parseKeywordList(['"não acorda"', 'não acorda', '“Não Acorda”'].join('\n'))).toEqual([
+      '"não acorda"',
+      'não acorda',
+    ]);
+    // Elsewhere (FAQ, words that go to a person) quotes change nothing: matches are whole words.
+    expect(matchesAny('estou com dor', ['"dor"'])).toBe(true);
+  });
+
   it('accepts one typo only in words of 5 letters or more', () => {
     const settings = { ...DEMO_CHATBOT_SETTINGS, emergencyKeywords: ['dor no peito', 'ar'] };
     expect(isEmergency('dor no peto', settings)).toBe(true);
@@ -428,6 +458,10 @@ describe('emergency detection: phrases of the post-D4 review', () => {
     'estou sem ar',
     'hemorragia',
     'saindo muito sangue',
+    'estou vomitando sangue',
+    'sangue na urina',
+    'tem sangue nas fezes',
+    'meu pai está tossindo sangue',
     'acho que é um infarto',
     'ele teve um AVC',
     'acho que foi um derrame',
@@ -439,7 +473,6 @@ describe('emergency detection: phrases of the post-D4 review', () => {
     'vou acabar com tudo',
     'vou tirar minha própria vida',
     'SOS',
-    'me ajuda por favor',
     'tomei todos os remédios',
     'tomei muito remédio',
   ])('fires on "%s", added to the demo list after the review', (text) => {
@@ -486,6 +519,12 @@ describe('emergency detection: phrases of the post-D4 review', () => {
     'Maria das Dores Silva',
     'João Pedro Souza',
     'sem atraso, chego às 10h',
+    'Pode me ajudar a marcar uma consulta?',
+    'Exame de sangue precisa de jejum?',
+    'Não acordo cedo, tem horário à tarde?',
+    'me ajuda a remarcar',
+    'o resultado do exame de sangue saiu?',
+    'apaguei a mensagem sem querer',
   ])('does not fire on the common message "%s"', (text) => {
     expect(emergency(text)).toBe(false);
   });
@@ -493,9 +532,7 @@ describe('emergency detection: phrases of the post-D4 review', () => {
   it.each([
     // Known and accepted (CLAUDE.md, section 14): a false alarm only calls a person.
     'Maria do Socorro',
-    'Pode me ajudar a marcar uma consulta?',
-    'Exame de sangue precisa de jejum?',
-    'Não acordo cedo, tem horário à tarde?',
+    'Pesquisa de sangue oculto nas fezes',
   ])('fires on "%s", a known false positive of the demo list', (text) => {
     expect(emergency(text)).toBe(true);
   });

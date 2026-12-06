@@ -57,7 +57,9 @@ export default async function ChatbotSettingsPage() {
           <span className={ui.hint}>
             Se a mensagem tiver uma delas, o paciente recebe o texto abaixo na hora e o painel
             mostra um alerta vermelho. Valem mesmo quando a conversa está com a equipe. Acentos e
-            maiúsculas não importam.
+            maiúsculas não importam. Cada palavra também pega o começo de uma palavra maior e um
+            erro de digitação, e uma expressão aceita até 2 palavras no meio. Entre aspas, vale só
+            como escrita: &quot;não acorda&quot; não pega &quot;não acordo cedo&quot;.
           </span>
         </label>
         <label className={ui.label}>
