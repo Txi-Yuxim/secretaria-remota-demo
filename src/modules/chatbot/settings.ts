@@ -85,10 +85,14 @@ export async function getChatbotSettings(db: DbOrTx = getDb()): Promise<ChatbotS
  * Whether the emergency keywords and text are saved and valid (rule 4): `missing` when nothing
  * or an empty list is saved. Needed before switching WhatsApp on (startup.ts).
  */
-export async function getEmergencySetupStatus(
-  db: DbOrTx = getDb(),
-): Promise<'ok' | 'missing' | 'invalid'> {
-  const read = await readChatbotSettings(db);
+export async function getEmergencySetupStatus(db: DbOrTx = getDb()): Promise<EmergencySetup> {
+  return emergencySetupOf(await readChatbotSettings(db));
+}
+
+export type EmergencySetup = 'ok' | 'missing' | 'invalid';
+
+/** The emergency setup of settings already read (see getEmergencySetupStatus). */
+export function emergencySetupOf(read: ChatbotSettingsRead): EmergencySetup {
   if (read.status !== 'ok') return read.status;
   const { emergencyKeywords, emergencyText } = read.settings;
   return emergencyKeywords.length > 0 && emergencyText !== '' ? 'ok' : 'missing';

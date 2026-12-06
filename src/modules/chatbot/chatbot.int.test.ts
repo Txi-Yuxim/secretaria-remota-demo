@@ -731,6 +731,62 @@ describe('emergency setup (item 3)', () => {
   });
 });
 
+describe('WhatsApp on without a usable emergency setup (fails closed)', () => {
+  const whatsapp = () => ({
+    now,
+    config: { ...getConfig(), messagingProvider: 'whatsapp-cloud' as const },
+    events: createEventBus(),
+  });
+  const sayOnWhatsApp = (text: string) =>
+    receiveMessage({ phone: PHONE, text, externalId: randomUUID() }, whatsapp());
+
+  it.each([
+    [
+      'missing',
+      async () => {
+        await getDb().delete(settingsTable).where(eq(settingsTable.key, CHATBOT_SETTINGS_KEY));
+      },
+    ],
+    [
+      'invalid',
+      async () => {
+        await getDb()
+          .update(settingsTable)
+          .set({ value: { ...DEMO_CHATBOT_SETTINGS, humanKeywords: 'remédio' } })
+          .where(eq(settingsTable.key, CHATBOT_SETTINGS_KEY));
+      },
+    ],
+  ])('setup %s: logs an error and opens the hand-off as an emergency', async (status, setup) => {
+    await setup();
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const { replies } = await sayOnWhatsApp('qual o endereço?');
+      // No emergency text exists to send: the patient hears a person was called, and the
+      // fixed SAMU 192 / CVV 188 notice.
+      expect(replies).toEqual([TEXTS.handoffError, TEXTS.notEmergencyChannel]);
+      const c = await conversationOf();
+      expect(error).toHaveBeenCalledWith(
+        'chat emergency setup unavailable: handed to a person as a possible emergency',
+        { conversationId: c.id, status },
+      );
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+    // Not a detected emergency: the time of the latest real one is untouched.
+    expect((await conversationOf()).lastEmergencyAt).toBeNull();
+  });
+
+  it('without WhatsApp, the same message only goes to a person (bot off)', async () => {
+    await getDb().delete(settingsTable).where(eq(settingsTable.key, CHATBOT_SETTINGS_KEY));
+    expect((await say('qual o endereço?')).replies).toEqual([]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'bot_off', status: 'open' });
+  });
+});
+
 describe('messages in, safely', () => {
   it('stores and answers the same message id once (repeated webhook event)', async () => {
     const input = { phone: PHONE, text: 'oi', externalId: 'wamid.teste-1' };

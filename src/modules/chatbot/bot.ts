@@ -646,6 +646,19 @@ export function emergencyOutcome(settings: ChatbotSettings): BotOutcome {
   return handoff('emergency', settings.emergencyText ? [settings.emergencyText] : []);
 }
 
+/**
+ * WhatsApp is on but the emergency setup did not load (missing or invalid): no message can be
+ * checked for an emergency, so each one opens the hand-off as a possible emergency, in red. There
+ * is no emergency text to send: while the bot had the chat, the patient hears a person was called
+ * and the fixed "not an emergency channel" notice (SAMU 192, CVV 188).
+ */
+export function emergencySetupUnavailableOutcome(state: BotState['state']): BotOutcome {
+  return handoff(
+    'emergency',
+    state === 'bot' ? [TEXTS.handoffError, TEXTS.notEmergencyChannel] : [],
+  );
+}
+
 /** The bot failed: a person takes over. The patient hears it only while the bot had the chat. */
 export function failureOutcome(state: BotState['state']): BotOutcome {
   return handoff('error', state === 'bot' ? [TEXTS.handoffError] : []);

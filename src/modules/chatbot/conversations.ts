@@ -4,6 +4,7 @@ import { users } from '@/modules/auth/schema';
 import { patients } from '@/modules/patients/schema';
 import { normalizePhone } from '@/modules/patients/validation';
 import { serviceWindowOpen } from '@/modules/messaging/whatsapp-cloud/adapter';
+import { takesWhatsAppMessages, type AppConfig } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
 import {
@@ -15,6 +16,7 @@ import { createDeferredBus, eventBus, type EventBus } from '@/shared/events/bus'
 import { describeErrorSafely, logger } from '@/shared/logger';
 import {
   emergencyOutcome,
+  emergencySetupUnavailableOutcome,
   failureOutcome,
   FLOW_IDLE_MS,
   isEmergency,
@@ -33,7 +35,7 @@ import {
   type ConversationState,
   type HandoffReason,
 } from './schema';
-import { getChatbotSettings } from './settings';
+import { DEFAULT_CHATBOT_SETTINGS, emergencySetupOf, readChatbotSettings } from './settings';
 
 /**
  * WhatsApp conversations: what comes in goes through the chatbot, and the team can take any
@@ -70,7 +72,7 @@ export class ChatError extends Error {
 
 export interface ChatContext {
   now: Date;
-  config: ChatConfig;
+  config: ChatConfig & Pick<AppConfig, 'messagingProvider'>;
   events?: EventBus;
 }
 
@@ -265,7 +267,12 @@ export async function receiveMessage(
   // Events of bookings made in the chat go out only after the commit.
   const deferred = createDeferredBus(ctx.events ?? eventBus);
   const result = await db.transaction(async (tx) => {
-    const settings = await getChatbotSettings(tx);
+    const read = await readChatbotSettings(tx);
+    const settings = read.status === 'ok' ? read.settings : DEFAULT_CHATBOT_SETTINGS;
+    // WhatsApp on and no usable emergency setup (changed or broken after the app started): fail
+    // closed, every message a possible emergency (rule 4), never a silent "bot off".
+    const setup = emergencySetupOf(read);
+    const setupUnavailable = takesWhatsAppMessages(ctx.config.messagingProvider) && setup !== 'ok';
     // The whole text, before it is cut or refused: an emergency is never lost (rule 4).
     const emergency = isEmergency(input.text, settings);
     const text = incomingText(input.text, { demoMode: ctx.config.demoMode, emergency });
@@ -283,16 +290,24 @@ export async function receiveMessage(
       .returning({ id: conversationMessages.id });
     if (!stored) return { conversationId: conversation.id, duplicate: true, replies: [] };
 
+    if (setupUnavailable) {
+      logger.error('chat emergency setup unavailable: handed to a person as a possible emergency', {
+        conversationId: conversation.id,
+        status: setup,
+      });
+    }
     const outcome = emergency
       ? emergencyOutcome(settings)
-      : await runBotSafely(text, conversation, {
-          tx,
-          phone,
-          now: ctx.now,
-          config: ctx.config,
-          settings,
-          events: deferred,
-        });
+      : setupUnavailable
+        ? emergencySetupUnavailableOutcome(conversation.state)
+        : await runBotSafely(text, conversation, {
+            tx,
+            phone,
+            now: ctx.now,
+            config: ctx.config,
+            settings,
+            events: deferred,
+          });
     let state = conversation.state;
     if (outcome.handoff) state = await openHandoff(conversation, outcome.handoff, ctx.now, tx);
     const replies = await withFirstAnswerNotice(conversation.id, outcome, tx);
@@ -309,7 +324,9 @@ export async function receiveMessage(
         missCount: outcome.missCount,
         lastInboundAt: ctx.now,
         lastMessageAt: ctx.now,
-        ...(outcome.handoff === 'emergency' ? { lastEmergencyAt: ctx.now } : {}),
+        ...(outcome.handoff === 'emergency' && !setupUnavailable
+          ? { lastEmergencyAt: ctx.now }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(conversations.id, conversation.id));
