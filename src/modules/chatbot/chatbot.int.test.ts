@@ -232,6 +232,13 @@ describe('emergency (rule 4)', () => {
     }
   });
 
+  it('an overdose of medicines raises the red alert, not a plain clinical hand-off', async () => {
+    const { replies } = await say('tomei todos os remédios');
+    expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
+    expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
+    expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 1 });
+  });
+
   it('turns any hand-off in progress into an open emergency, whatever its reason', async () => {
     await say('quero falar com uma pessoa');
     expect(await activeHandoff()).toMatchObject({ reason: 'requested', status: 'open' });

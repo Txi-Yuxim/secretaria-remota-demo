@@ -349,3 +349,150 @@ describe('emergency detection (rule 4)', () => {
     expect(isEmergency('ai', settings)).toBe(false);
   });
 });
+
+/**
+ * The phrases of the post-D4 security review, against the demo list. No list covers every
+ * emergency: the doctor reviews and approves the final one (CLAUDE.md, section 14).
+ */
+describe('emergency detection: phrases of the post-D4 review', () => {
+  const emergency = (text: string) => isEmergency(text, DEMO_CHATBOT_SETTINGS);
+
+  it.each([
+    // Already found before the review.
+    'to com dor no peito',
+    'dor no peitu',
+    'dor no pêto',
+    'aperto no peito',
+    'falta de ar',
+    'nao consigo respira',
+    'nao consigo respirar direito',
+    'desmaiou',
+    'dismaiou',
+    'desmaio',
+    'convulsao',
+    'convulsionou',
+    'esta tendo convulsões',
+    'sangrando muito',
+    'sangramento',
+    'overdose',
+    'overdoze',
+    'quero me matar',
+    'qro me matar',
+    'vou me matar',
+    'vo me mata',
+    'me mata',
+    'quero morre',
+    'quero morrer',
+    'pensando em suicidio',
+    'suicidio',
+    'sucidio',
+    'socorro',
+    'socoro',
+    'sokorro',
+    'socorrooo',
+    'SOCORRO!!!',
+    'urgente',
+    'é urgente',
+    'URGENTE',
+    'urgencia',
+    'emergencia',
+    'emergência!!!',
+  ])('still fires on "%s"', (text) => {
+    expect(emergency(text)).toBe(true);
+  });
+
+  it.each([
+    // Up to 2 words between the words of an expression.
+    'dor forte no peito',
+    'dor no meu peito',
+    'não to conseguindo respirar',
+    // Abbreviations.
+    'n consigo respirar',
+    'qro morrer',
+    'falta d ar',
+    // Without spaces, and 0 for o.
+    'dornopeito',
+    'faltadear',
+    'd0r no peito',
+  ])('now fires on "%s", missed before the review', (text) => {
+    expect(emergency(text)).toBe(true);
+  });
+
+  it.each([
+    'peito doendo',
+    'pressão no peito',
+    'estou sem ar',
+    'hemorragia',
+    'saindo muito sangue',
+    'acho que é um infarto',
+    'ele teve um AVC',
+    'acho que foi um derrame',
+    'ficou com a boca torta',
+    'o bebê engasgou',
+    'ele apagou',
+    'minha mãe não acorda',
+    'não quero mais viver',
+    'vou acabar com tudo',
+    'vou tirar minha própria vida',
+    'SOS',
+    'me ajuda por favor',
+    'tomei todos os remédios',
+    'tomei muito remédio',
+  ])('fires on "%s", added to the demo list after the review', (text) => {
+    expect(emergency(text)).toBe(true);
+  });
+
+  it.each([
+    'qual o horário',
+    'Qual o horário de atendimento?',
+    'quero marcar consulta',
+    'Quero marcar uma consulta para minha filha',
+    'preciso remarcar',
+    'quero cancelar minha consulta',
+    'quero desmarcar',
+    'obrigado',
+    'Obrigada, até amanhã!',
+    'oi',
+    'bom dia',
+    'boa tarde, tudo bem?',
+    'menu',
+    '1',
+    'sim',
+    'não',
+    'n',
+    'qual o valor da consulta?',
+    'aceita pix?',
+    'onde fica o consultório?',
+    'vocês atendem convênio?',
+    'como funciona a consulta online?',
+    'quanto tempo dura a consulta?',
+    'tem horário amanhã de manhã?',
+    'vou chegar 10 minutos atrasado',
+    'posso levar acompanhante?',
+    'o que levar no dia?',
+    'o q eu levo no dia?',
+    'meu filho tem consulta na sexta',
+    'pode confirmar minha consulta?',
+    'quero falar com a secretária',
+    'tem estacionamento?',
+    'preciso de um recibo',
+    'vocês abrem sábado?',
+    'tá bom, obrigado',
+    'to chegando',
+    'Maria das Dores Silva',
+    'João Pedro Souza',
+    'sem atraso, chego às 10h',
+  ])('does not fire on the common message "%s"', (text) => {
+    expect(emergency(text)).toBe(false);
+  });
+
+  it.each([
+    // Known and accepted (CLAUDE.md, section 14): a false alarm only calls a person.
+    'Maria do Socorro',
+    'Pode me ajudar a marcar uma consulta?',
+    'Exame de sangue precisa de jejum?',
+    'Não acordo cedo, tem horário à tarde?',
+  ])('fires on "%s", a known false positive of the demo list', (text) => {
+    expect(emergency(text)).toBe(true);
+  });
+});
