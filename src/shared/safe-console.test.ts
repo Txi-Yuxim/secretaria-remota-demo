@@ -20,6 +20,8 @@ function fakeConsole() {
   const target = {
     error: (...args: unknown[]) => void lines.push(args),
     warn: (...args: unknown[]) => void lines.push(args),
+    log: (...args: unknown[]) => void lines.push(args),
+    info: (...args: unknown[]) => void lines.push(args),
   };
   return { target, lines };
 }
@@ -106,5 +108,19 @@ describe('installSafeConsole', () => {
     const text = lines.flat().map(String).join('\n');
     for (const marker of MARKERS) expect(text).not.toContain(marker);
     expect(lines[0]![0]).toBe(' ⨯');
+  });
+
+  it('sanitizes console.log and console.info the same way', () => {
+    const { target, lines } = fakeConsole();
+    installSafeConsole(target);
+    target.log('registro', queryError(), 'contato ana@example.com');
+    target.info({ email: 'ana@example.com' }, 'Failed query: select 1\nparams: token-falso-123');
+    expect(lines).toHaveLength(2);
+    const text = lines
+      .flat()
+      .map((v) => (typeof v === 'string' ? v : JSON.stringify(v)))
+      .join('\n');
+    for (const marker of MARKERS) expect(text).not.toContain(marker);
+    expect(text).toContain('DrizzleQueryError');
   });
 });

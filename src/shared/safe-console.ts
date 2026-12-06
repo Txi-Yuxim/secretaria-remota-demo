@@ -61,14 +61,19 @@ export function sanitizeConsoleArg(value: unknown): unknown {
   return value;
 }
 
-type ConsoleLike = Pick<Console, 'error' | 'warn'>;
+const LEVELS = ['error', 'warn', 'log', 'info'] as const;
+type ConsoleLike = Pick<Console, (typeof LEVELS)[number]>;
 const INSTALLED = Symbol.for('secretaria.safeConsole');
 
-/** Wraps `console.error` and `console.warn` of `target` (once). */
+/**
+ * Wraps `console.error`, `warn`, `log` and `info` of `target` (once): no library or script prints
+ * an error's message or contact data through any of them. The logger's own lines (already
+ * masked) pass through unchanged.
+ */
 export function installSafeConsole(target: ConsoleLike = console): void {
   const marked = target as ConsoleLike & { [INSTALLED]?: true };
   if (marked[INSTALLED]) return;
-  for (const level of ['error', 'warn'] as const) {
+  for (const level of LEVELS) {
     const original = target[level].bind(target);
     target[level] = (...args: unknown[]) => original(...args.map(sanitizeConsoleArg));
   }
