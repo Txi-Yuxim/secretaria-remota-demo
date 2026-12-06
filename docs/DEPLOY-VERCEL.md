@@ -32,12 +32,20 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 Um para cada: `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`, `DEMO_RESET_SECRET`. Todos têm 44 caracteres (o app exige 32 ou mais e recusa subir com valor fraco). Nunca os coloque no repositório.
 
-## 3. Criar as tabelas (migrações)
-
-No seu computador, na pasta do projeto, com a cadeia **direta** do Neon (PowerShell):
+**Segredos nunca na linha de comando.** Um segredo ou uma cadeia de conexão digitados num comando ficam gravados no histórico do PowerShell (`ConsoleHost_history.txt`). Em todo comando deste roteiro que usa um deles, leia o valor com `Read-Host -MaskInput` e cole quando ele pedir, como nos passos 3 e 5. Para chamar o reset à mão, por exemplo:
 
 ```powershell
-$env:DATABASE_URL = "postgres://...neon.tech/neondb?sslmode=require"   # a direta, sem -pooler
+$secret = Read-Host -MaskInput "DEMO_RESET_SECRET"
+Invoke-RestMethod -Method Post -Uri "https://<nome>.vercel.app/api/demo/reset" -Headers @{ Authorization = "Bearer $secret" }
+Remove-Variable secret
+```
+
+## 3. Criar as tabelas (migrações)
+
+No seu computador, na pasta do projeto, com a cadeia **direta** do Neon (PowerShell 7). Cole a cadeia quando o `Read-Host` pedir: ela não aparece na tela nem fica no histórico do PowerShell.
+
+```powershell
+$env:DATABASE_URL = Read-Host -MaskInput "Cadeia direta do Neon"   # a direta, sem -pooler
 node scripts/migrate.mjs
 Remove-Item Env:DATABASE_URL
 ```
