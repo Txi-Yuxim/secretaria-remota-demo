@@ -56,7 +56,7 @@ Deve aparecer `Migrações aplicadas.` Repita este passo sempre que um commit no
 
 1. Entre em <https://vercel.com> com o GitHub, plano **Hobby**.
 2. **Add New → Project**, importe o repositório `secretaria-remota-demo` e dê o nome escolhido no passo 0. A Vercel reconhece o Next.js; não mude o comando de build (`npm run build`) nem a pasta de saída.
-3. Antes de clicar em **Deploy**, abra **Environment Variables** e cadastre as variáveis da tabela abaixo, só no ambiente **Production**. (Deploys de preview ficam sem variáveis e não sobem: é de propósito, para não existir um segundo endereço público ligado ao mesmo banco.)
+3. Antes de clicar em **Deploy**, abra **Environment Variables** e cadastre as variáveis da tabela abaixo, só no ambiente **Production**. A Vercel marca por padrão os três ambientes (Production, Preview e Development): **em cada variável, desmarque Preview e Development** antes de salvar. (Deploys de preview ficam sem variáveis e não sobem: é de propósito, para não existir um segundo endereço público ligado ao mesmo banco e com os mesmos segredos.)
 
 | Variável                                  | Valor                                                                                     |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -84,8 +84,10 @@ Por que os `LOGIN_*` mais folgados: todos os visitantes entram com os mesmos doi
 
 **Não cadastre:** `WHATSAPP_*`, `SMTP_*`, `GOOGLE_*`, `DEV_ALLOWED_RECIPIENTS`, `ENCRYPTION_PREVIOUS_KEYS`, `MESSAGING_ALLOWLIST_ENABLED`, `BACKUP_*`, `POSTGRES_PASSWORD`, `APP_DOMAIN`, nem `TZ` (o app já usa o fuso `America/Sao_Paulo` em todo cálculo de data). `PANEL_PAGE_*` pode ficar vazio (padrão).
 
-4. Em **Settings → Functions**, se o plano oferecer, escolha a região das funções igual à do Neon.
-5. Clique em **Deploy** e acompanhe o log do build até o fim.
+4. Clique em **Deploy** e acompanhe o log do build até o fim.
+5. Com o projeto criado, em **Settings → Environment Variables**, confira que nenhuma variável aparece com Preview ou Development.
+6. Em **Settings → Deployment Protection**, confira que **Vercel Authentication** está ligada (o padrão, "Standard Protection"): assim os endereços de preview só abrem para quem entrou na sua conta da Vercel, mesmo que um dia alguma variável vá para o Preview por engano. O endereço de produção `https://<nome>.vercel.app` continua público.
+7. Em **Settings → Functions**, se o plano oferecer, escolha a região das funções igual à do Neon; se mudar, publique de novo (**Deployments → Redeploy**).
 
 ## 5. Dados de exemplo
 
