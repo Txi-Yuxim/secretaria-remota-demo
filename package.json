@@ -20,7 +20,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
     "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
-    "worker": "node --env-file-if-exists=.env.local --import tsx scripts/worker.ts"
+    "worker": "node --env-file-if-exists=.env.local --import tsx scripts/worker.ts",
+    "icons": "node --import tsx scripts/generate-icons.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
