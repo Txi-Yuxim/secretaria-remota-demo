@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { count } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { DEMO_CHATBOT_SETTINGS } from '@/modules/chatbot/demo-content';
 import { conversationMessages } from '@/modules/chatbot/schema';
 import { getConfig, resetConfigCache } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
@@ -88,6 +89,30 @@ describe('WhatsApp simulator routes', () => {
       post('/api/demo/whatsapp/messages', { phone: PHONE, text: 'oi' }),
     );
     expect(response.status).toBe(422);
+  });
+
+  it.each([
+    ['plain letters', 'conta '.repeat(900)],
+    ['letters of 2 bytes', 'ação '.repeat(1100)],
+  ])(
+    'never refuses a long message (%s) for its size before looking for an emergency',
+    async (_l, filler) => {
+      const text = `${filler}estou com dor no peito`;
+      expect(new TextEncoder().encode(text).length).toBeGreaterThan(4 * 1024);
+      const response = await send(text);
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.messages.at(-1)).toMatchObject({
+        from: 'practice',
+        body: DEMO_CHATBOT_SETTINGS.emergencyText,
+      });
+    },
+  );
+
+  it('still refuses a body far beyond what WhatsApp sends (4096 letters)', async () => {
+    const response = await send('a'.repeat(40 * 1024));
+    expect(response.status).toBe(413);
+    expect(await stored()).toBe(0);
   });
 
   it('limits messages per IP', async () => {

@@ -17,7 +17,8 @@ type ChatAnswer = { ok: true; messages: ChatMessage[] } | { ok: false; message: 
 
 const PHONE_KEY = 'demo-whatsapp-phone';
 const POLL_MS = 5_000;
-const MESSAGE_MAX = 1000;
+/** The longest WhatsApp text. Longer than 1000 is kept cut, after the emergency search. */
+const TYPED_MAX = 4096;
 
 const SUGGESTIONS = [
   'Oi',
@@ -202,7 +203,7 @@ export function WhatsAppSimulator() {
             className={`${ui.input} grow`}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            maxLength={MESSAGE_MAX}
+            maxLength={TYPED_MAX}
             placeholder="Mensagem"
             autoComplete="off"
           />

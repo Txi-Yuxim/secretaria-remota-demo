@@ -79,6 +79,7 @@ export async function publicPost(
   request: Request,
   scope: RateLimitScope,
   handler: (body: unknown, ctx: BookingContext) => Promise<Response>,
+  options: { maxBodyBytes?: number } = {},
 ): Promise<Response> {
   const config = getConfig();
   // Origin first: a cross-site request is refused before it touches the database.
@@ -99,7 +100,7 @@ export async function publicPost(
       { 'Retry-After': String(limit.retryAfterSeconds) },
     );
   }
-  const body = await readJsonBody(request, PUBLIC_BODY_MAX_BYTES);
+  const body = await readJsonBody(request, options.maxBodyBytes ?? PUBLIC_BODY_MAX_BYTES);
   if (!body.ok) return errorResponse(body.status, 'bad_request', REQUEST_ERRORS[body.status]);
 
   try {
