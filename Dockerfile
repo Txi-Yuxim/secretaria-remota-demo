@@ -29,15 +29,24 @@ COPY scripts/migrate.mjs ./scripts/migrate.mjs
 USER node
 CMD ["node", "scripts/migrate.mjs"]
 
-# Background jobs (JOBS_DRIVER=worker): runs the TypeScript sources with tsx.
-FROM base AS worker
-ENV NODE_ENV=production
+# Background jobs (JOBS_DRIVER=worker): the TypeScript sources bundled by esbuild into plain
+# JavaScript (dist/worker.mjs, dist/reencrypt.mjs); the image keeps only production deps.
+FROM base AS worker-builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json ./
 COPY src ./src
-COPY scripts/worker.ts ./scripts/worker.ts
+COPY scripts ./scripts
+RUN npm run build:worker
+
+FROM base AS worker
+ENV NODE_ENV=production
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY --from=worker-builder /app/dist ./dist
 USER node
-CMD ["node", "--import", "tsx", "scripts/worker.ts"]
+# `docker stop` sends SIGTERM: the worker finishes the current batch, closes the pool, exits 0.
+STOPSIGNAL SIGTERM
+CMD ["node", "--enable-source-maps", "dist/worker.mjs"]
 
 FROM base AS runner
 ENV NODE_ENV=production \

@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:worker": "esbuild scripts/worker.ts scripts/reencrypt.ts --bundle --platform=node --format=esm --target=node26 --packages=external --sourcemap --outdir=dist --out-extension:.js=.mjs",
     "start": "next start",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
@@ -40,6 +41,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.0",
     "prettier": "^3.10.2",

@@ -7,7 +7,7 @@ import { closeDb, getDb } from '@/shared/db/client';
 import { appNow } from '@/shared/demo/clock';
 import { logger } from '@/shared/logger';
 import { installSafeConsole } from '@/shared/safe-console';
-import { assertSafeStartup } from '@/shared/startup';
+import { runStartupChecks } from '@/shared/startup';
 
 const INTERVAL_MS = 60_000;
 
@@ -19,8 +19,9 @@ if (config.jobsDriver !== 'worker') {
   console.error('O worker só roda com JOBS_DRIVER=worker.');
   process.exit(1);
 }
-// Same refusals as the app: an unsafe production config never sends anything.
-await assertSafeStartup();
+// Same refusals as the app: an unsafe production config never sends anything. A failed check
+// ends the process with code 1, printing only the problems (never an error's message).
+await runStartupChecks();
 
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -110,6 +110,31 @@ jobs:
           done
           docker logs app
           exit 1
+      - name: Worker image holds only the bundle and production dependencies
+        run: |
+          docker run --rm --entrypoint sh secretaria-worker -c '
+            test -f dist/worker.mjs && test -f dist/reencrypt.mjs &&
+            test ! -e src && test ! -e scripts &&
+            for dev in tsx esbuild typescript vitest @playwright eslint drizzle-kit; do
+              if [ -e "node_modules/$dev" ]; then echo "dev dependency in the image: $dev"; exit 1; fi
+            done'
+      - name: Worker runs the due jobs and stops cleanly on SIGTERM
+        run: |
+          docker run -d --name worker --network host             -e DATABASE_URL="$SMOKE_DB" -e APP_BASE_URL=http://localhost:3000             -e DEMO_MODE=true -e MESSAGING_PROVIDER=demo -e JOBS_DRIVER=worker             -e SESSION_SECRET="$(openssl rand -base64 32)"             -e RATE_LIMIT_SECRET="$(openssl rand -base64 32)"             -e ENCRYPTION_KEY="$(openssl rand -base64 32)"             secretaria-worker
+          # The first run takes the daily cleanup job: proof that it really runs jobs.
+          for i in $(seq 1 30); do
+            if docker logs worker 2>&1 | grep -q '"message":"jobs run"'; then break; fi
+            sleep 1
+          done
+          docker logs worker 2>&1 | grep -q '"message":"jobs run"' || { docker logs worker; exit 1; }
+          start=$(date +%s)
+          docker stop --time 30 worker
+          elapsed=$(( $(date +%s) - start ))
+          code=$(docker inspect -f '{{.State.ExitCode}}' worker)
+          docker logs worker
+          if [ "$code" -ne 0 ]; then echo "worker ended with $code after SIGTERM"; exit 1; fi
+          if [ "$elapsed" -ge 25 ]; then echo "worker took ${elapsed}s to stop"; exit 1; fi
+          docker logs worker 2>&1 | grep -q 'jobs worker stopped' || { echo "no clean stop"; exit 1; }
       - name: Production config without 2FA must refuse to start
         run: |
           docker run -d --name prod --network host \
