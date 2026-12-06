@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { users } from '@/modules/auth/schema';
+import { patients } from '@/modules/patients/schema';
 import { getDb } from '../db/client';
 
 /** Runs the real `scripts/seed.ts`, as `npm run db:seed` does, against the test database. */
@@ -21,9 +22,10 @@ describe('seed script', () => {
     expect(await getDb().select().from(users)).toEqual([]);
   }, 60_000);
 
-  it('creates the fictitious users with DEMO_MODE=true', async () => {
+  it('creates the fictitious users and example data with DEMO_MODE=true', async () => {
     const result = runSeedScript({ DEMO_MODE: 'true', MESSAGING_PROVIDER: 'demo' });
     expect(result.status, result.stderr).toBe(0);
     expect(await getDb().select().from(users)).toHaveLength(2);
+    expect(await getDb().select().from(patients)).toHaveLength(6);
   }, 60_000);
 });
