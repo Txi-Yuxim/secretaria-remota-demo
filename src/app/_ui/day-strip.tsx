@@ -38,7 +38,7 @@ export function DayStrip({
           return (
             <li key={date}>
               {count === 0 ? (
-                <span className={`${base} border-slate-200 text-slate-400`}>
+                <span className={`${base} border-dashed border-slate-300 text-slate-600`}>
                   {label}
                   <span className="text-xs">sem horário</span>
                 </span>
