@@ -278,6 +278,7 @@ M0 a M6 abaixo reaproveitam o código da demonstração e acrescentam os adaptad
 - Troca silenciosa do dono da conversa: quando outra pessoa da equipe responde uma conversa assumida por alguém, ela passa a ser a dona sem aviso. Avisar na tela antes de responder (e mostrar quem tinha a conversa).
 - Token do link do paciente nas respostas do robô: hoje a resposta do robô guardada em `conversation_messages` traz o link completo do paciente (com o token). Em produção, guardar só "link enviado" no texto e não o token.
 - Resposta perdida em reenvio do webhook (M4): hoje as respostas do robô e da equipe só são gravadas. **Requisito do M4:** enviá-las por outbox (job gravado na mesma transação da mensagem), para que um reenvio do webhook ou uma queda depois do commit não perca a resposta nem a envie duas vezes.
+- Mensagem recebida como job (**requisito do M4**): o webhook grava a mensagem recebida como job (`scheduled_jobs`, com novas tentativas) e responde rápido; o job busca a urgência, responde e abre o repasse dentro do savepoint, e na falha final registra um `logger.error` de urgência. Hoje, se gravar o repasse de urgência falhar, a transação inteira é desfeita e a mensagem se perde (só o erro do robô fica no savepoint). Registrado também em `docs/MIGRATION.md` (passo 7).
 - Licença do repositório público: ainda não escolhida. Não adicionar licença sem perguntar.
 
 ## 15. Modo demonstração (`DEMO_MODE=true`)
