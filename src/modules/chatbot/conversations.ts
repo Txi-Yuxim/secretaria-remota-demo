@@ -26,6 +26,7 @@ import {
   type BotOutcome,
   type ChatConfig,
 } from './bot';
+import { findEmergency, type EmergencySpan } from './text';
 import {
   conversationMessages,
   conversations,
@@ -83,15 +84,36 @@ export function chatPhone(raw: string, options: { demoMode: boolean }): string {
   return phone;
 }
 
+/** Where a message was cut and why the team was alerted (an emergency past MESSAGE_MAX). */
+export const CUT_MARK = '[mensagem cortada]';
+/** Letters kept on each side of the emergency words, and at most in all, after CUT_MARK. */
+const EXCERPT_AROUND = 120;
+const EXCERPT_MAX = 400;
+
+/**
+ * Cut to MESSAGE_MAX. When the emergency words are past the cut, the end makes room for
+ * CUT_MARK and the words around them, so the team sees why the alert went off.
+ */
+function cutKeepingEmergency(text: string, found: EmergencySpan | null): string {
+  if (text.length <= MESSAGE_MAX) return text;
+  if (!found || found.end <= MESSAGE_MAX) return text.slice(0, MESSAGE_MAX);
+  const from = Math.max(0, found.start - EXCERPT_AROUND);
+  const to = Math.min(text.length, found.end + EXCERPT_AROUND, from + EXCERPT_MAX);
+  const tail = `
+${CUT_MARK} …${text.slice(from, to)}`;
+  return text.slice(0, MESSAGE_MAX - tail.length) + tail;
+}
+
 /**
  * A patient's message as stored: trimmed and cut to MESSAGE_MAX (never refused for its length,
- * so an emergency at the end of a long message is not lost). In the demo, text that looks like
- * real contact data is refused, except in an emergency: that one is answered and kept masked.
- * Call it after looking for an emergency in the whole text.
+ * so an emergency at the end of a long message is not lost; past the cut, a mark and the words
+ * around it are kept). In the demo, text that looks like real contact data is refused, except in
+ * an emergency: that one is answered and kept masked. Call it after looking for an emergency in
+ * the whole text, with the emergency keywords when one was found.
  */
 export function incomingText(
   raw: string,
-  options: { demoMode: boolean; emergency: boolean },
+  options: { demoMode: boolean; emergency: boolean; emergencyKeywords?: readonly string[] },
 ): string {
   let text = raw.trim();
   if (text.length === 0) throw new ChatError('invalid_text');
@@ -99,7 +121,11 @@ export function incomingText(
     if (!options.emergency) throw new ChatError('real_data');
     text = maskRealContactData(text);
   }
-  return text.slice(0, MESSAGE_MAX);
+  const found =
+    options.emergency && text.length > MESSAGE_MAX
+      ? findEmergency(text, options.emergencyKeywords ?? [])
+      : null;
+  return cutKeepingEmergency(text, found);
 }
 
 /** A team answer, trimmed: refused when too long or, in the demo, with real contact data. */
@@ -275,7 +301,11 @@ export async function receiveMessage(
     const setupUnavailable = takesWhatsAppMessages(ctx.config.messagingProvider) && setup !== 'ok';
     // The whole text, before it is cut or refused: an emergency is never lost (rule 4).
     const emergency = isEmergency(input.text, settings);
-    const text = incomingText(input.text, { demoMode: ctx.config.demoMode, emergency });
+    const text = incomingText(input.text, {
+      demoMode: ctx.config.demoMode,
+      emergency,
+      emergencyKeywords: settings.emergencyKeywords,
+    });
     const conversation = await lockConversation(phone, ctx.now, tx);
     const [stored] = await tx
       .insert(conversationMessages)

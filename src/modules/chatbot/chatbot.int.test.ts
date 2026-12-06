@@ -16,6 +16,7 @@ import { TEXTS } from './bot';
 import {
   ChatError,
   clearIdleFlows,
+  CUT_MARK,
   MESSAGE_MAX,
   getConversation,
   getInboxAlerts,
@@ -684,14 +685,26 @@ describe('a failure never swallows the message (item 4)', () => {
     expect(await getInboxAlerts()).toEqual({ waiting: 1, emergencies: 0 });
   });
 
-  it('finds an emergency in a message too long, and keeps it truncated', async () => {
-    const text = `${'conta '.repeat(200)}estou com dor no peito`;
-    expect(text.length).toBeGreaterThan(MESSAGE_MAX);
+  it('finds an emergency past the cut, and keeps a mark and the words around it', async () => {
+    const text = `${'conta '.repeat(200)}estou com dor no peito desde cedo. ${'x'.repeat(500)}`;
+    expect(text.indexOf('dor no peito')).toBeGreaterThan(MESSAGE_MAX);
     const { replies } = await say(text);
     expect(replies).toEqual([DEMO_CHATBOT_SETTINGS.emergencyText]);
     expect(await activeHandoff()).toMatchObject({ reason: 'emergency', status: 'open' });
     const [body] = await storedPatientMessages();
-    expect(body).toHaveLength(MESSAGE_MAX);
+    expect(body!.length).toBeLessThanOrEqual(MESSAGE_MAX);
+    // The start of the message, then the mark and why the team was alerted.
+    expect(body).toMatch(/^conta conta /);
+    expect(body).toContain(`
+${CUT_MARK} `);
+    expect(body!.slice(body!.indexOf(CUT_MARK))).toContain('estou com dor no peito desde cedo');
+  });
+
+  it('cuts without a mark when the emergency is before the cut', async () => {
+    const text = `estou com dor no peito ${'conta '.repeat(300)}`;
+    await say(text);
+    const [body] = await storedPatientMessages();
+    expect(body).toBe(text.slice(0, MESSAGE_MAX));
   });
 
   it('keeps a message too long truncated instead of refusing it', async () => {
