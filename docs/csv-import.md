@@ -18,17 +18,17 @@ Modelo pronto: [`public/modelo-importacao.csv`](../public/modelo-importacao.csv)
 
 Os nomes do cabeçalho não diferenciam maiúsculas nem acentos, e a ordem é livre. Colunas desconhecidas são ignoradas e listadas na pré-visualização.
 
-| Coluna                    | Obrigatória | Formato                                                                                                  |
-| ------------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
-| `data`                    | sim         | `DD/MM/AAAA` (ex.: `07/12/2026`) ou `AAAA-MM-DD`                                                         |
-| `hora` (ou `horario`)     | sim         | `HH:MM` ou `9h30`, horário de Brasília                                                                   |
-| `paciente` (ou `nome`)    | sim         | nome do paciente, até 120 caracteres                                                                     |
-| `telefone` (ou `celular`) | sim         | com DDD: `(11) 91234-5678`, `11912345678` ou `+55 11 91234-5678`. Outros países com `+` e código do país |
-| `tipo`                    | sim         | nome de um tipo de consulta **ativo** cadastrado em Minha agenda (ex.: `Consulta`)                       |
-| `email` (ou `e-mail`)     | não         | e-mail do paciente                                                                                       |
-| `duracao`                 | não         | minutos, de 5 a 480. Vazio: a duração do tipo                                                            |
-| `modalidade`              | não         | `presencial` ou `online`. Vazio: a modalidade do tipo                                                    |
-| `cpf`                     | não         | só fora da demonstração; guardado criptografado. Na demonstração qualquer CPF é recusado                 |
+| Coluna                    | Obrigatória | Formato                                                                                                                                                                                                                                   |
+| ------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data`                    | sim         | `DD/MM/AAAA` (ex.: `07/12/2026`) ou `AAAA-MM-DD`                                                                                                                                                                                          |
+| `hora` (ou `horario`)     | sim         | `HH:MM` ou `9h30`, horário de Brasília                                                                                                                                                                                                    |
+| `paciente` (ou `nome`)    | sim         | nome do paciente, até 120 caracteres                                                                                                                                                                                                      |
+| `telefone` (ou `celular`) | sim         | com DDD, em um destes formatos (só o formato; `XX` é o DDD e cada `N` um dígito): `(XX) 9NNNN-NNNN`, `XX9NNNNNNNN` ou `+55 XX 9NNNN-NNNN`. Outros países com `+` e código do país. Os exemplos desta página usam o DDD 00, que não existe |
+| `tipo`                    | sim         | nome de um tipo de consulta **ativo** cadastrado em Minha agenda (ex.: `Consulta`)                                                                                                                                                        |
+| `email` (ou `e-mail`)     | não         | e-mail do paciente                                                                                                                                                                                                                        |
+| `duracao`                 | não         | minutos, de 5 a 480. Vazio: a duração do tipo                                                                                                                                                                                             |
+| `modalidade`              | não         | `presencial` ou `online`. Vazio: a modalidade do tipo                                                                                                                                                                                     |
+| `cpf`                     | não         | só fora da demonstração; guardado criptografado. Na demonstração qualquer CPF é recusado                                                                                                                                                  |
 
 Não existe coluna de motivo, queixa ou observação clínica, e não deve existir (CLAUDE.md, regra 1). Uma coluna assim no arquivo é ignorada.
 
