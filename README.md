@@ -136,4 +136,4 @@ O roteiro completo, com as pendências obrigatórias antes do primeiro paciente 
 
 ## Licença
 
-Ainda não definida.
+Todos os direitos reservados. Código aberto para leitura e avaliação; não é permitido reutilizar sem autorização.
