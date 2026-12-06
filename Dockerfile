@@ -17,7 +17,10 @@ RUN npm run build
 
 FROM base AS prod-deps
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# --omit=optional too: @playwright/test is "devOptional" (our dev dependency and an optional peer
+# of Next.js), which --omit=dev alone still installs. Nothing the migrator or the worker uses
+# is optional (only Next's image binaries and pg-cloudflare are).
+RUN npm ci --omit=dev --omit=optional
 
 # One-shot container that applies the SQL migrations, then exits.
 FROM base AS migrator

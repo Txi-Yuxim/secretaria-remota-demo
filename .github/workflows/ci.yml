@@ -115,7 +115,7 @@ jobs:
           docker run --rm --entrypoint sh secretaria-worker -c '
             test -f dist/worker.mjs && test -f dist/reencrypt.mjs &&
             test ! -e src && test ! -e scripts &&
-            for dev in tsx esbuild typescript vitest @playwright eslint drizzle-kit; do
+            for dev in tsx esbuild typescript vitest @playwright playwright playwright-core eslint drizzle-kit; do
               if [ -e "node_modules/$dev" ]; then echo "dev dependency in the image: $dev"; exit 1; fi
             done'
       - name: Worker runs the due jobs and stops cleanly on SIGTERM
