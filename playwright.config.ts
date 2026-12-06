@@ -7,6 +7,8 @@ loadTestEnv();
 
 const PORT = 3100;
 const isCI = !!process.env.CI;
+// The production build (`npm run build` first), as in CI. E2E_BUILD=1 does the same locally.
+const useBuild = isCI || process.env.E2E_BUILD === '1';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -18,7 +20,7 @@ export default defineConfig({
   reporter: isCI ? [['github'], ['html', { open: 'never' }]] : 'list',
   // The local dev server compiles each route on its first visit, which can take longer than
   // the default 5 s right after a form redirects to a new page. CI runs the production build.
-  expect: { timeout: isCI ? 5_000 : 20_000 },
+  expect: { timeout: useBuild ? 5_000 : 20_000 },
   use: {
     baseURL: `http://localhost:${PORT}`,
     headless: true,
@@ -43,7 +45,7 @@ export default defineConfig({
   ],
   webServer: {
     // CI runs `npm run build` first; locally the dev server avoids a full build.
-    command: isCI ? `npm run start -- -p ${PORT}` : `npm run dev -- -p ${PORT}`,
+    command: useBuild ? `npm run start -- -p ${PORT}` : `npm run dev -- -p ${PORT}`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !isCI,
     timeout: 180_000,
