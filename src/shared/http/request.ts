@@ -79,12 +79,15 @@ export function jsonResponse(status: number, body: unknown, headers: HeadersInit
   });
 }
 
+/** Shortest bearer secret ever accepted; the start checks refuse shorter ones too (startup.ts). */
+export const MIN_BEARER_SECRET_LENGTH = 32;
+
 /**
- * `Authorization: Bearer <secret>`, compared in constant time (hashes of equal length). An unset
- * or empty secret never matches.
+ * `Authorization: Bearer <secret>`, compared in constant time (hashes of equal length). An unset,
+ * empty or short secret (under 32 characters) never matches, even if the start checks did not run.
  */
 export function isAuthorizedBearer(header: string | null, secret: string | undefined): boolean {
-  if (!secret || !header) return false;
+  if (!secret || secret.length < MIN_BEARER_SECRET_LENGTH || !header) return false;
   const match = /^Bearer (.+)$/.exec(header.trim());
   if (!match) return false;
   const digest = (value: string) => createHash('sha256').update(value).digest();

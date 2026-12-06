@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientIpFrom, isSameOriginRequest, readJsonBody } from './request';
+import { clientIpFrom, isAuthorizedBearer, isSameOriginRequest, readJsonBody } from './request';
 
 const APP = 'https://demo.example.com';
 
@@ -78,5 +78,27 @@ describe('readJsonBody', () => {
 
   it('refuses malformed JSON', async () => {
     await expect(readJsonBody(post('{oops'), 100)).resolves.toEqual({ ok: false, status: 400 });
+  });
+});
+
+describe('isAuthorizedBearer', () => {
+  const strong = 'a'.repeat(20) + 'b'.repeat(12); // 32 characters
+
+  it('accepts the exact secret of 32 or more characters', () => {
+    expect(isAuthorizedBearer(`Bearer ${strong}`, strong)).toBe(true);
+    expect(isAuthorizedBearer(`Bearer ${strong}x`, strong)).toBe(false);
+    expect(isAuthorizedBearer(strong, strong)).toBe(false);
+  });
+
+  it('never accepts a secret shorter than 32 characters, even when it matches', () => {
+    // The start checks refuse such a secret too; this holds even if they did not run.
+    const short = strong.slice(1);
+    expect(isAuthorizedBearer(`Bearer ${short}`, short)).toBe(false);
+  });
+
+  it('never accepts an unset or empty secret', () => {
+    expect(isAuthorizedBearer('Bearer ', '')).toBe(false);
+    expect(isAuthorizedBearer('Bearer x', undefined)).toBe(false);
+    expect(isAuthorizedBearer(null, strong)).toBe(false);
   });
 });
