@@ -32,7 +32,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 Um para cada: `SESSION_SECRET`, `RATE_LIMIT_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`, `DEMO_RESET_SECRET`. Todos têm 44 caracteres (o app exige 32 ou mais e recusa subir com valor fraco). Nunca os coloque no repositório.
 
-**Segredos nunca na linha de comando.** Um segredo ou uma cadeia de conexão digitados num comando ficam gravados no histórico do PowerShell (`ConsoleHost_history.txt`). Em todo comando deste roteiro que usa um deles, leia o valor com `Read-Host -MaskInput` e cole quando ele pedir, como nos passos 3 e 5. Para chamar o reset à mão, por exemplo:
+**Segredos nunca na linha de comando.** Um segredo ou uma cadeia de conexão digitados num comando ficam gravados no histórico do PowerShell (`ConsoleHost_history.txt`). Em todo comando deste roteiro que usa um deles, leia o valor com `Read-Host -MaskInput` e cole quando ele pedir, como nos passos 3 e 4. Para chamar o reset à mão, por exemplo:
 
 ```powershell
 $secret = Read-Host -MaskInput "DEMO_RESET_SECRET"
@@ -52,7 +52,24 @@ Remove-Item Env:DATABASE_URL
 
 Deve aparecer `Migrações aplicadas.` Repita este passo sempre que um commit novo trouxer migração (pasta `drizzle/`), **antes** de publicar esse commit.
 
-## 4. Projeto na Vercel
+## 4. Dados de exemplo (antes do primeiro deploy)
+
+**Rode o seed antes do primeiro deploy na Vercel** (passo 5). O primeiro início do app grava no banco para que ele serve, e nunca troca essa marca depois: se o primeiro deploy subir com `DEMO_MODE` ausente ou errado num banco sem marca, o banco fica marcado como produção, e o seed e a demonstração passam a recusá-lo (como corrigir: passo 9). Com o seed antes, o banco já está marcado `demo`, e um deploy com a configuração errada só recusa subir, sem marcar nada.
+
+O banco está vazio. Crie os usuários e os dados fictícios com o seed, do seu computador, com a cadeia **direta** do Neon (PowerShell, na pasta do projeto). O seed também grava no banco a marca `demo` (tabela `database_mode`): sem ela, o botão "Restaurar demonstração" e o reset diário recusam rodar, para nunca apagarem um banco que não seja de demonstração.
+
+```powershell
+$env:DATABASE_URL = Read-Host -MaskInput "Cadeia direta do Neon"   # a direta, sem -pooler
+$env:APP_BASE_URL = "https://<nome>.vercel.app"
+$env:DEMO_MODE = "true"
+$env:MESSAGING_PROVIDER = "demo"
+node --import tsx scripts/seed.ts
+Remove-Item Env:DATABASE_URL, Env:APP_BASE_URL, Env:DEMO_MODE, Env:MESSAGING_PROVIDER
+```
+
+Deve aparecer `Dados de demonstração criados.` O seed recusa um banco marcado como produção ou que tenha um usuário que não seja fictício. Confira a marca no Neon (**SQL Editor**, banco `neondb`): `SELECT mode, marked_at FROM database_mode;` deve mostrar `demo`. Depois disso, os dados de exemplo voltam sozinhos todo dia (passo 6) ou pelo botão "Restaurar demonstração" no painel.
+
+## 5. Projeto na Vercel
 
 1. Entre em <https://vercel.com> com o GitHub, plano **Hobby**.
 2. **Add New → Project**, importe o repositório `secretaria-remota-demo` e dê o nome escolhido no passo 0. A Vercel reconhece o Next.js; não mude o comando de build (`npm run build`) nem a pasta de saída.
@@ -89,21 +106,6 @@ Por que os `LOGIN_*` mais folgados: todos os visitantes entram com os mesmos doi
 6. Em **Settings → Deployment Protection**, confira que **Vercel Authentication** está ligada (o padrão, "Standard Protection"): assim os endereços de preview só abrem para quem entrou na sua conta da Vercel, mesmo que um dia alguma variável vá para o Preview por engano. O endereço de produção `https://<nome>.vercel.app` continua público.
 7. Em **Settings → Functions**, se o plano oferecer, escolha a região das funções igual à do Neon; se mudar, publique de novo (**Deployments → Redeploy**).
 
-## 5. Dados de exemplo
-
-O banco está vazio. Crie os usuários e os dados fictícios com o seed, do seu computador, com a cadeia **direta** do Neon (PowerShell, na pasta do projeto). O seed também grava no banco a marca `demo` (tabela `database_mode`): sem ela, o botão "Restaurar demonstração" e o reset diário recusam rodar, para nunca apagarem um banco que não seja de demonstração.
-
-```powershell
-$env:DATABASE_URL = Read-Host -MaskInput "Cadeia direta do Neon"   # a direta, sem -pooler
-$env:APP_BASE_URL = "https://<nome>.vercel.app"
-$env:DEMO_MODE = "true"
-$env:MESSAGING_PROVIDER = "demo"
-node --import tsx scripts/seed.ts
-Remove-Item Env:DATABASE_URL, Env:APP_BASE_URL, Env:DEMO_MODE, Env:MESSAGING_PROVIDER
-```
-
-Deve aparecer `Dados de demonstração criados.` O seed recusa um banco marcado como produção ou que tenha um usuário que não seja fictício. Depois disso, os dados de exemplo voltam sozinhos todo dia (passo 6) ou pelo botão "Restaurar demonstração" no painel.
-
 ## 6. Reset diário
 
 O arquivo `vercel.json` do repositório já agenda `GET /api/demo/reset` todo dia às 06:00 UTC (03:00 em Brasília). A Vercel envia `Authorization: Bearer <CRON_SECRET>` sozinha, porque `CRON_SECRET` está cadastrado. Confira em **Settings → Cron Jobs** que o agendamento aparece. No plano Hobby só cabe um agendamento por dia, e o horário pode variar dentro da hora.
@@ -130,3 +132,39 @@ As tarefas do dia a dia (avisos, lembretes, ofertas da lista de espera) **não**
 - **Limites do plano gratuito:** banco que dorme (primeira página lenta), poucas conexões, armazenamento pequeno (o reset diário mantém o banco pequeno) e um cron por dia. Nada disso pede cartão; se algum limite for atingido, a demonstração fica lenta ou fora do ar até o mês virar, sem cobrança.
 - **Service worker:** como atualizar ou tirar do ar, em `docs/MIGRATION.md` (seção "Service worker").
 - **Domínio próprio:** não usar na demonstração (custo zero, endereço `*.vercel.app`). A produção vai para um servidor próprio, no nome da médica: `docs/MIGRATION.md`.
+
+## 9. Banco marcado como produção por engano
+
+Sintoma: o seed diz que o banco "está marcado como produção", ou os logs da Vercel mostram "O app recusou subir" com "marcado como produção". Causa comum: o primeiro deploy subiu com `DEMO_MODE` ausente ou diferente de `true` antes do seed (passo 4).
+
+1. **Conferir a marca.** No Neon, **SQL Editor**, no banco da demonstração (confira o nome do projeto, `secretaria-remota-demo`, no topo da tela):
+
+   ```sql
+   SELECT mode, marked_at FROM database_mode;
+   ```
+
+2. **Conferir que o banco não tem dado real.** Só corrija se as duas consultas abaixo devolverem `0`. Se alguma não devolver `0`, **pare**: o banco tem usuário ou paciente, e a marca de produção pode estar certa.
+
+   ```sql
+   SELECT count(*) FROM users WHERE email NOT IN ('medica@example.com', 'secretaria@example.com');
+   SELECT count(*) FROM patients;
+   ```
+
+3. **Apagar a marca, com a mesma conferência dentro do comando.** Ele só apaga a marca `production` se não existir usuário real nem paciente; senão não apaga nada (`DELETE 0`):
+
+   ```sql
+   DELETE FROM database_mode
+   WHERE mode = 'production'
+     AND NOT EXISTS (
+       SELECT 1 FROM users WHERE email NOT IN ('medica@example.com', 'secretaria@example.com')
+     )
+     AND NOT EXISTS (SELECT 1 FROM patients);
+   ```
+
+   Deve aparecer `DELETE 1`.
+
+4. **Corrigir a Vercel:** em **Settings → Environment Variables**, `DEMO_MODE` igual a `true` e `MESSAGING_PROVIDER` igual a `demo` (passo 5).
+5. **Rodar o seed** (passo 4), que marca o banco como `demo`, e conferir a marca de novo (item 1).
+6. **Publicar de novo:** **Deployments → Redeploy**, e refazer a conferência do passo 7.
+
+Nunca apague a marca de um banco que tenha usuário real ou paciente, e nunca a de um banco de produção: é ela que impede a demonstração de apagar dados reais. O roteiro para o servidor da produção está em `docs/MIGRATION.md`.

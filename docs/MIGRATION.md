@@ -27,7 +27,34 @@ A migração `0009_d5_database_mode` cria a tabela `database_mode`, com no máxi
 - O **reset da demonstração** (botão "Restaurar demonstração" e o cron diário) só roda num banco marcado `demo` e sem usuários reais; senão recusa, registra o erro e não apaga nada. Ele nunca esvazia esta tabela.
 - A **demonstração recusa subir** num banco marcado `production`, e a **produção recusa subir** num banco marcado `demo` (dados da demonstração nunca vão para a produção).
 
-Nada no app troca uma marca depois de gravada. Num banco que já existia antes desta migração: a demonstração ganha a marca no próximo `npm run db:seed` (até lá o reset recusa); a produção, no próximo início. Se um banco ficou com a marca errada (por exemplo, um banco de desenvolvimento iniciado uma vez com `DEMO_MODE=false`), só apagar a linha à mão, depois de conferir que é o banco certo: `DELETE FROM database_mode;`. **Nunca fazer isso no banco da produção.**
+Nada no app troca uma marca depois de gravada. Num banco que já existia antes desta migração: a demonstração ganha a marca no próximo `npm run db:seed` (até lá o reset recusa); a produção, no próximo início. Uma marca gravada nunca é trocada por nenhum início, seed ou reset (há teste para isso).
+
+#### Banco novo marcado como produção por engano
+
+Acontece quando o app ou o worker sobem uma vez com `DEMO_MODE` ausente ou `false` num banco sem marca que devia ser de demonstração (por exemplo, o primeiro deploy da Vercel antes do seed, ou um banco de desenvolvimento). Sintoma: o seed diz que o banco "está marcado como produção", e a demonstração recusa subir com "marcado como produção". Para a demonstração na Vercel, o roteiro com as telas do Neon está em `docs/DEPLOY-VERCEL.md` (passo 9); a regra é a mesma em qualquer Postgres:
+
+1. **Conferir a marca e o banco.** Conectar no banco certo (conferir host e nome) e rodar `SELECT mode, marked_at FROM database_mode;`.
+2. **Só corrigir se o banco não tiver dado real.** As duas consultas precisam devolver `0`; se alguma não devolver, **pare**: a marca de produção pode estar certa.
+
+   ```sql
+   SELECT count(*) FROM users WHERE email NOT IN ('medica@example.com', 'secretaria@example.com');
+   SELECT count(*) FROM patients;
+   ```
+
+3. **Apagar a marca com a conferência dentro do mesmo comando** (sem usuário real nem paciente, senão `DELETE 0`):
+
+   ```sql
+   DELETE FROM database_mode
+   WHERE mode = 'production'
+     AND NOT EXISTS (
+       SELECT 1 FROM users WHERE email NOT IN ('medica@example.com', 'secretaria@example.com')
+     )
+     AND NOT EXISTS (SELECT 1 FROM patients);
+   ```
+
+4. Corrigir a configuração (`DEMO_MODE=true`, `MESSAGING_PROVIDER=demo`) e rodar o seed (`npm run db:seed` localmente, ou o passo 4 do `docs/DEPLOY-VERCEL.md`), que marca o banco como `demo`. Conferir a marca de novo.
+
+**Nunca apagar a marca do banco da produção da médica**, nem de um banco com usuário real ou paciente: é ela que impede a demonstração de apagar dados reais. Um banco de produção que, por algum motivo, ficou marcado `demo` não se corrige à mão: a produção começa num banco novo (passo 2).
 
 ### Proxy confiável e IP do cliente
 

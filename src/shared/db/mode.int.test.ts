@@ -50,6 +50,28 @@ describe('database mode mark', () => {
   });
 });
 
+describe('a written mark is never overwritten', () => {
+  it.each(['demo', 'production'] as const)(
+    'a database marked "%s" keeps its mark through every start, seed and reset',
+    async (mark) => {
+      await getDb().insert(databaseMode).values({ mode: mark });
+      const [before] = await getDb().select().from(databaseMode);
+      const error = quietErrors();
+      try {
+        await databaseStartupProblems(demo, getDb());
+        await databaseStartupProblems(production, getDb());
+        await seedDemo(getDb(), { demoMode: true }).catch(() => {}); // refused on "production"
+        await resetDemo(getConfig(), now); // refused on "production"
+        await databaseStartupProblems(production, getDb());
+        await seedDemo(getDb(), { demoMode: true }).catch(() => {});
+      } finally {
+        error.mockRestore();
+      }
+      expect(await getDb().select().from(databaseMode)).toEqual([before]);
+    },
+  );
+});
+
 describe('the seed', () => {
   it('refuses a database marked "production" and creates nothing', async () => {
     await markProduction();
