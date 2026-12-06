@@ -50,7 +50,7 @@ test('public pages have no axe violations', async ({ page }) => {
 
   await form.getByRole('radio').last().check();
   await form.getByLabel('Nome', { exact: true }).fill('Paciente Teste');
-  await form.getByLabel('Telefone (WhatsApp)').fill('+55 00 90000-0301');
+  await form.getByLabel('Telefone (WhatsApp)').fill('+55 00 90000-0901');
   await form.getByRole('checkbox').check();
   await form.getByRole('button', { name: 'Marcar consulta' }).click();
   await expect(page).toHaveURL(/\/consulta\/[A-Za-z0-9_.-]+\?marcada=1$/);
