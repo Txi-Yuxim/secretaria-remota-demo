@@ -34,12 +34,16 @@ function buildRealAdapter(): WhatsAppCloudAdapter {
 /**
  * The only way the app builds a WhatsApp Cloud adapter: with MESSAGING_ALLOWLIST_ENABLED on (the
  * default; only production switches it off), it always comes wrapped by the allowlist. The
- * setting is explicit, never read from NODE_ENV.
+ * setting is explicit, never read from NODE_ENV. With DEMO_MODE=true it refuses, whatever the
+ * other settings: the demo never sends a real message (rule 9), as `createMessagingProvider`.
  */
 export function createWhatsAppCloudAdapter(
-  config: Pick<AppConfig, 'messagingAllowlistEnabled' | 'devAllowedRecipients'>,
+  config: Pick<AppConfig, 'demoMode' | 'messagingAllowlistEnabled' | 'devAllowedRecipients'>,
   deps: WhatsAppCloudDeps = {},
 ): WhatsAppCloudAdapter {
+  if (config.demoMode) {
+    throw new Error('DEMO_MODE=true never builds the WhatsApp Cloud adapter');
+  }
   const adapter = (deps.build ?? buildRealAdapter)();
   return config.messagingAllowlistEnabled
     ? withWhatsAppAllowlist(adapter, config.devAllowedRecipients)

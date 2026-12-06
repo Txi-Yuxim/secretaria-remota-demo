@@ -14,7 +14,7 @@ describeWhatsAppCloudContract('in-memory fake', () => {
     failNextCall: () => fake.failNextCall(),
     withAllowlist: (allowed) =>
       createWhatsAppCloudAdapter(
-        { messagingAllowlistEnabled: true, devAllowedRecipients: allowed },
+        { demoMode: false, messagingAllowlistEnabled: true, devAllowedRecipients: allowed },
         { build: () => fake },
       ),
   };
@@ -32,7 +32,7 @@ describe('createWhatsAppCloudAdapter, the only way to build the adapter', () => 
   it('filters by DEV_ALLOWED_RECIPIENTS while MESSAGING_ALLOWLIST_ENABLED is on', async () => {
     const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
     const adapter = createWhatsAppCloudAdapter(
-      { messagingAllowlistEnabled: true, devAllowedRecipients: [] },
+      { demoMode: false, messagingAllowlistEnabled: true, devAllowedRecipients: [] },
       { build: () => fake },
     );
     expect(await adapter.sendTemplate(template)).toMatchObject({ status: 'blocked' });
@@ -42,15 +42,32 @@ describe('createWhatsAppCloudAdapter, the only way to build the adapter', () => 
   it('sends to anyone only when the allowlist is switched off (production)', async () => {
     const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
     const adapter = createWhatsAppCloudAdapter(
-      { messagingAllowlistEnabled: false, devAllowedRecipients: [] },
+      { demoMode: false, messagingAllowlistEnabled: false, devAllowedRecipients: [] },
       { build: () => fake },
     );
     expect(await adapter.sendTemplate(template)).toMatchObject({ status: 'sent' });
   });
 
+  it.each([true, false])(
+    'refuses DEMO_MODE=true (allowlist on: %s): the demo never sends anything (rule 9)',
+    (messagingAllowlistEnabled) => {
+      const fake = createFakeWhatsAppCloud(CONTRACT_CONFIG);
+      expect(() =>
+        createWhatsAppCloudAdapter(
+          { demoMode: true, messagingAllowlistEnabled, devAllowedRecipients: [template.to] },
+          { build: () => fake },
+        ),
+      ).toThrow(/DEMO_MODE/);
+    },
+  );
+
   it('has no real adapter yet (M4): building one fails loudly', () => {
     expect(() =>
-      createWhatsAppCloudAdapter({ messagingAllowlistEnabled: true, devAllowedRecipients: [] }),
+      createWhatsAppCloudAdapter({
+        demoMode: false,
+        messagingAllowlistEnabled: true,
+        devAllowedRecipients: [],
+      }),
     ).toThrow(/not implemented/);
   });
 });
