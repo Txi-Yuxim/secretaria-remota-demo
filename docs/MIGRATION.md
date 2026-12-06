@@ -59,6 +59,13 @@ O caminho `/consulta/<token>` (e `/lista-de-espera/<token>`) é a chave de uma c
 - **Produção (app):** os logs do app nunca trazem o caminho pedido: erros que escapam são registrados com o arquivo da rota (`/consulta/[token]`), e o `logger` mascara telefone, e-mail e CPF.
 - **Demonstração (Vercel):** a Vercel guarda os logs de requisição pelo prazo do plano gratuito (curto; confira em Vercel → projeto → Logs). Os tokens ali são de consultas fictícias e assinados com o `SESSION_SECRET` da demonstração, que nunca é reaproveitado na produção.
 
+### HTTPS e HSTS (`includeSubDomains`)
+
+O app manda em toda resposta `Strict-Transport-Security: max-age=63072000; includeSubDomains` (`src/shared/http/security-headers.ts`): por 2 anos, o navegador só acessa aquele domínio **e todos os subdomínios dele** por HTTPS, e não há como desfazer isso antes do prazo nos navegadores que já viram o cabeçalho.
+
+- **Recomendado:** pôr o app num subdomínio próprio (por exemplo `agenda.<domínio da médica>`). Aí o `includeSubDomains` só alcança os subdomínios de `agenda.`, que não existem.
+- **Se o app ficar no domínio raiz da médica** (`APP_DOMAIN` igual ao domínio dela, sem subdomínio): antes de publicar, conferir com ela todos os subdomínios que existem ou podem existir (site, e-mail via web, sistemas de terceiros) e que **todos** respondem por HTTPS com certificado válido. Um subdomínio só com HTTP deixa de abrir por 2 anos para quem visitou o app. Se não der para garantir, tirar o `includeSubDomains` do cabeçalho antes da primeira publicação (mudança de código, com teste), nunca depois.
+
 ## 3. Variáveis de produção
 
 Gerar cada segredo com `openssl rand -base64 32` (ou `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). **Nenhum valor da demonstração é reaproveitado.**
