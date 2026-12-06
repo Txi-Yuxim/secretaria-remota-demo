@@ -11,6 +11,17 @@ export const MEETING_LINK_PROVIDERS = ['static', 'google-meet', 'none'] as const
 export const JOBS_DRIVERS = ['worker', 'http'] as const;
 
 export type MessagingProviderName = (typeof MESSAGING_PROVIDERS)[number];
+
+/** Providers that take patients' WhatsApp messages: the emergency answer must exist first. */
+const WHATSAPP_PROVIDERS: ReadonlySet<MessagingProviderName> = new Set([
+  'whatsapp-cloud',
+  'whatsapp-manual-link',
+]);
+
+/** Whether the provider takes patients' WhatsApp messages (CLAUDE.md, rule 4 and section 15). */
+export function takesWhatsAppMessages(provider: MessagingProviderName): boolean {
+  return WHATSAPP_PROVIDERS.has(provider);
+}
 export type CalendarProviderName = (typeof CALENDAR_PROVIDERS)[number];
 export type MeetingLinkProviderName = (typeof MEETING_LINK_PROVIDERS)[number];
 

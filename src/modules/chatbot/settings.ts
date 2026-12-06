@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordAudit, type AuditActor } from '@/modules/audit/audit';
 import { settings } from '@/modules/settings/schema';
+import { takesWhatsAppMessages, type MessagingProviderName } from '@/shared/config/env';
 import { getDb } from '@/shared/db/client';
 import type { DbOrTx } from '@/shared/db/types';
 import { containsRealContactData, DEMO_TEXT_ERROR } from '@/shared/demo/guards';
@@ -123,11 +124,13 @@ export function keywordsToText(list: readonly string[]): string {
 
 /**
  * The settings form, with pt-BR messages. Pure. In the demo, nothing that looks like real contact
- * data in the text or in either keyword list (CLAUDE.md rule 9).
+ * data in the text or in either keyword list (CLAUDE.md rule 9). With WhatsApp on, the emergency
+ * keywords and text can never be emptied, even with the bot off (rule 4): the app checks them
+ * only when it starts, so emptying them here would switch the emergency answer off until then.
  */
 export function parseChatbotSettingsForm(
   fields: Record<string, string | undefined>,
-  options: { demoMode: boolean },
+  options: { demoMode: boolean; messagingProvider: MessagingProviderName },
 ): { ok: true; value: ChatbotSettings } | { ok: false; error: string } {
   const emergencyKeywords = parseKeywordList(fields.emergencyKeywords ?? '');
   const humanKeywords = parseKeywordList(fields.humanKeywords ?? '');
@@ -156,6 +159,16 @@ export function parseChatbotSettingsForm(
     [emergencyText, ...emergencyKeywords, ...humanKeywords].some(containsRealContactData)
   ) {
     return { ok: false, error: DEMO_TEXT_ERROR };
+  }
+  if (
+    takesWhatsAppMessages(options.messagingProvider) &&
+    (emergencyKeywords.length === 0 || emergencyText === '')
+  ) {
+    return {
+      ok: false,
+      error:
+        'Com o WhatsApp ligado, as palavras de urgência e o texto de urgência são obrigatórios, mesmo com o atendimento automático desligado.',
+    };
   }
   if (emergencyKeywords.length > 0 && emergencyText === '') {
     return {

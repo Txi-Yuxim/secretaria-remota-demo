@@ -3,7 +3,7 @@ import { DEMO_USER_EMAILS } from '@/modules/auth/demo-users';
 import { users } from '@/modules/auth/schema';
 import { isTwoFactorAvailable } from '@/modules/auth/two-factor';
 import { getEmergencySetupStatus } from '@/modules/chatbot/settings';
-import { ConfigError, getConfig, type AppConfig, type MessagingProviderName } from './config/env';
+import { ConfigError, getConfig, takesWhatsAppMessages, type AppConfig } from './config/env';
 import { decodeEncryptionKey, parseKeyRing } from './crypto';
 import { getDb } from './db/client';
 import type { DbOrTx } from './db/types';
@@ -63,12 +63,6 @@ export function startupProblems(
   return problems;
 }
 
-/** Providers that take patients' WhatsApp messages: the emergency answer must exist first. */
-const WHATSAPP_PROVIDERS: ReadonlySet<MessagingProviderName> = new Set([
-  'whatsapp-cloud',
-  'whatsapp-manual-link',
-]);
-
 /**
  * Checks that need the database, read again at every start (app and worker). Outside DEMO_MODE,
  * the fictitious users must not exist. With a WhatsApp provider, the emergency keywords and text
@@ -92,7 +86,7 @@ export async function databaseStartupProblems(
       );
     }
   }
-  if (WHATSAPP_PROVIDERS.has(config.messagingProvider)) {
+  if (takesWhatsAppMessages(config.messagingProvider)) {
     const status = await getEmergencySetupStatus(db);
     if (status !== 'ok') {
       problems.push(

@@ -10,9 +10,9 @@ import {
 import { DEMO_TEXT_ERROR } from '@/shared/demo/guards';
 import { choiceNumber, isNo, isYes, matchesAny, normalizeText, parseKeywordList } from './text';
 
-/** The settings form outside the demo. */
+/** The settings form outside the demo, without WhatsApp. */
 const parseForm = (fields: Record<string, string | undefined>) =>
-  parseChatbotSettingsForm(fields, { demoMode: false });
+  parseChatbotSettingsForm(fields, { demoMode: false, messagingProvider: 'email' });
 
 describe('keyword matching', () => {
   it('ignores accents, case and punctuation', () => {
@@ -166,12 +166,35 @@ describe('chatbot settings', () => {
       humanKeywords: 'remédio*',
       ...change,
     };
-    expect(parseChatbotSettingsForm(fields, { demoMode: true })).toEqual({
-      ok: false,
-      error: DEMO_TEXT_ERROR,
-    });
-    expect(parseChatbotSettingsForm(fields, { demoMode: false })).toMatchObject({ ok: true });
+    expect(parseChatbotSettingsForm(fields, { demoMode: true, messagingProvider: 'demo' })).toEqual(
+      { ok: false, error: DEMO_TEXT_ERROR },
+    );
+    expect(parseForm(fields)).toMatchObject({ ok: true });
   });
+
+  it.each(['whatsapp-cloud', 'whatsapp-manual-link'] as const)(
+    'with %s, refuses to save without the emergency keywords and text, even switched off',
+    (messagingProvider) => {
+      const parse = (fields: Record<string, string>) =>
+        parseChatbotSettingsForm(fields, { demoMode: false, messagingProvider });
+      const refused = { ok: false, error: expect.stringContaining('WhatsApp') };
+      expect(parse({})).toEqual(refused);
+      expect(parse({ emergencyKeywords: '', emergencyText: 'Ligue 192.' })).toEqual(refused);
+      expect(parse({ emergencyKeywords: 'dor no peito', emergencyText: '' })).toMatchObject({
+        ok: false,
+      });
+      expect(parse({ emergencyKeywords: 'dor no peito', emergencyText: 'Ligue 192.' })).toEqual({
+        ok: true,
+        value: {
+          ...DEFAULT_CHATBOT_SETTINGS,
+          emergencyKeywords: ['dor no peito'],
+          emergencyText: 'Ligue 192.',
+        },
+      });
+      // Without WhatsApp, saving everything empty (bot off) is still allowed.
+      expect(parseForm({})).toMatchObject({ ok: true });
+    },
+  );
 
   it('refuses texts and lists that are too long', () => {
     expect(parseForm({ emergencyText: 'a'.repeat(601) })).toMatchObject({

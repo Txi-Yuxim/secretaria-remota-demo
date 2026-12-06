@@ -15,7 +15,8 @@ export async function saveChatbotSettingsAction(
   const user = await requireUser(OWNER_ROLES);
   if (await panelActionLimited()) return RATE_LIMITED;
   const fields = formFields(formData);
-  const parsed = parseChatbotSettingsForm(fields, { demoMode: getConfig().demoMode });
+  const { demoMode, messagingProvider } = getConfig();
+  const parsed = parseChatbotSettingsForm(fields, { demoMode, messagingProvider });
   if (!parsed.ok) return { error: parsed.error };
   await saveChatbotSettings(parsed.value, actorOf(user));
   refresh();
