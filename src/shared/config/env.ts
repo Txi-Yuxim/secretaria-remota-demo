@@ -71,8 +71,12 @@ const envSchema = z.object({
   CRON_SECRET: z.string().optional(),
   DEMO_RESET_SECRET: z.string().optional(),
   DEV_ALLOWED_RECIPIENTS: z.string().optional(),
-  // On unless explicitly "false": a missing or mistyped value can never open the gate.
-  MESSAGING_ALLOWLIST_ENABLED: z.stringbool().default(true),
+  // On unless explicitly "false": only "true" or "false", so a missing value keeps it on and
+  // any other value ("0", "off", "no") refuses to start instead of opening the gate.
+  MESSAGING_ALLOWLIST_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
   LOGIN_WINDOW_SECONDS: count(15 * 60),
   LOGIN_MAX_ATTEMPTS_PER_IP: count(30),
   LOGIN_MAX_FAILURES_PER_EMAIL_IP: count(5),

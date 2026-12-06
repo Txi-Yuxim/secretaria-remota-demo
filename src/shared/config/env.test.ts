@@ -108,6 +108,21 @@ describe('parseConfig', () => {
       /MESSAGING_ALLOWLIST_ENABLED/,
     );
   });
+
+  it.each(['0', 'off', 'no', 'n', '1', 'on', 'yes', 'False', 'TRUE', ' false'])(
+    'refuses to start with MESSAGING_ALLOWLIST_ENABLED=%j: only "true" or "false"',
+    (value) => {
+      expect(problemsOf({ ...base, MESSAGING_ALLOWLIST_ENABLED: value }).join()).toMatch(
+        /MESSAGING_ALLOWLIST_ENABLED/,
+      );
+    },
+  );
+
+  it('reads MESSAGING_ALLOWLIST_ENABLED=true as on', () => {
+    expect(
+      parseConfig({ ...base, MESSAGING_ALLOWLIST_ENABLED: 'true' }).messagingAllowlistEnabled,
+    ).toBe(true);
+  });
 });
 
 describe('demoModeFromEnv (banner, noindex)', () => {
