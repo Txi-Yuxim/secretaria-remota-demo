@@ -13,7 +13,8 @@ import { panelPageLimited } from './_lib/rate-limit';
 import { AppointmentCard } from './_ui/appointment-card';
 import { DemoClockForm } from './_ui/demo-clock-form';
 import { ui } from './_ui/styles';
-import { changeDemoClockAction } from './actions';
+import { DemoResetForm } from './_ui/demo-reset-form';
+import { changeDemoClockAction, resetDemoAction } from './actions';
 
 export const metadata: Metadata = { title: 'Painel' };
 
@@ -164,6 +165,10 @@ function DemoClock({ now, offsetMs }: { now: Date; offsetMs: number }) {
         steps={Object.entries(DEMO_CLOCK_STEPS).map(([value, { label }]) => ({ value, label }))}
         canReset={offsetMs > 0}
       />
+      <p className="text-sm text-slate-800">
+        Os dados de exemplo voltam sozinhos uma vez por dia. Para recomeçar agora:
+      </p>
+      <DemoResetForm action={resetDemoAction} />
     </section>
   );
 }

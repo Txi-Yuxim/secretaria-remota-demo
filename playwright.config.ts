@@ -27,7 +27,19 @@ export default defineConfig({
   projects: [
     // Compiles every route first, so no spec pays for the dev server's first compile.
     { name: 'warmup', testMatch: /warmup\.setup\.ts$/ },
-    { name: 'chromium-mobile', use: { ...devices['Pixel 7'] }, dependencies: ['warmup'] },
+    {
+      name: 'chromium-mobile',
+      use: { ...devices['Pixel 7'] },
+      dependencies: ['warmup'],
+      testIgnore: /final\//,
+    },
+    // Replaces the database with the demo's example data: runs after every other spec.
+    {
+      name: 'final',
+      testMatch: /final\/.*\.spec\.ts$/,
+      use: { ...devices['Pixel 7'] },
+      dependencies: ['chromium-mobile'],
+    },
   ],
   webServer: {
     // CI runs `npm run build` first; locally the dev server avoids a full build.
