@@ -10,3 +10,4 @@ export * from '../jobs/schema';
 export * from '../../modules/notifications/schema';
 export * from '../../modules/waitlist/schema';
 export * from '../../modules/chatbot/schema';
+export * from './mode-schema';

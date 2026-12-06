@@ -14,7 +14,9 @@ const system = { type: 'system' } as const;
 describe('databaseStartupProblems', () => {
   it('refuses to start outside demo mode while a fictitious user exists', async () => {
     await seedDemo(getDb(), { demoMode: true });
+    // The seed also marked the database "demo", which production refuses too (mode.int.test.ts).
     expect(await databaseStartupProblems(email, getDb())).toEqual([
+      expect.stringContaining('marcado como demonstração'),
       expect.stringContaining('usuário fictício'),
     ]);
   });

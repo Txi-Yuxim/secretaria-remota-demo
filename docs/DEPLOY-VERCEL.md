@@ -7,7 +7,8 @@ Roteiro manual, passo a passo. Nenhuma conta é criada automaticamente: cada pas
 ## 0. Antes de começar
 
 - O repositório `secretaria-remota-demo` no GitHub, com a CI verde no último commit da `main`.
-- Node 26 no seu computador (para gerar segredos e rodar as migrações).
+- Node 26 no seu computador (para gerar segredos, rodar as migrações e criar os dados de exemplo), com o repositório clonado e as dependências instaladas (`npm ci` na pasta do projeto).
+- PowerShell 7 (`pwsh`) para os comandos abaixo: `Read-Host -MaskInput`, usado para ler segredos sem mostrá-los nem gravá-los no histórico, não existe no Windows PowerShell 5.1.
 - Escolha agora o nome do projeto na Vercel: o endereço será `https://<nome>.vercel.app` (por exemplo `secretaria-remota-demo`). Ele entra em `APP_BASE_URL`.
 
 ## 1. Banco no Neon
@@ -80,14 +81,18 @@ Por que os `LOGIN_*` mais folgados: todos os visitantes entram com os mesmos doi
 
 ## 5. Dados de exemplo
 
-O banco está vazio. Crie os dados fictícios chamando o reset uma vez (PowerShell):
+O banco está vazio. Crie os usuários e os dados fictícios com o seed, do seu computador, com a cadeia **direta** do Neon (PowerShell, na pasta do projeto). O seed também grava no banco a marca `demo` (tabela `database_mode`): sem ela, o botão "Restaurar demonstração" e o reset diário recusam rodar, para nunca apagarem um banco que não seja de demonstração.
 
 ```powershell
-$headers = @{ Authorization = "Bearer <DEMO_RESET_SECRET>" }
-Invoke-RestMethod -Method Post -Uri "https://<nome>.vercel.app/api/demo/reset" -Headers $headers
+$env:DATABASE_URL = Read-Host -MaskInput "Cadeia direta do Neon"   # a direta, sem -pooler
+$env:APP_BASE_URL = "https://<nome>.vercel.app"
+$env:DEMO_MODE = "true"
+$env:MESSAGING_PROVIDER = "demo"
+node --import tsx scripts/seed.ts
+Remove-Item Env:DATABASE_URL, Env:APP_BASE_URL, Env:DEMO_MODE, Env:MESSAGING_PROVIDER
 ```
 
-A resposta deve ser `ok : True`. Se vier erro 429, espere um minuto (um reset por minuto, no máximo).
+Deve aparecer `Dados de demonstração criados.` O seed recusa um banco marcado como produção ou que tenha um usuário que não seja fictício. Depois disso, os dados de exemplo voltam sozinhos todo dia (passo 6) ou pelo botão "Restaurar demonstração" no painel.
 
 ## 6. Reset diário
 

@@ -28,4 +28,28 @@ describe('seed script', () => {
     expect(await getDb().select().from(users)).toHaveLength(2);
     expect(await getDb().select().from(patients)).toHaveLength(6);
   }, 60_000);
+
+  it('runs with only the four variables of docs/DEPLOY-VERCEL.md (first fill of the demo)', async () => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/seed.ts'], {
+      cwd: process.cwd(),
+      env: {
+        // Only what the OS needs to start a process, plus the guide's variables: no secrets.
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) =>
+            /^(path|systemroot|windir|temp|tmp|home|userprofile|comspec)$/i.test(key),
+          ),
+        ),
+        // Unset in the guide; the config's default is the same (the type requires the key).
+        NODE_ENV: 'development',
+        DATABASE_URL: process.env.DATABASE_URL!,
+        APP_BASE_URL: 'https://secretaria-remota-demo.vercel.app',
+        DEMO_MODE: 'true',
+        MESSAGING_PROVIDER: 'demo',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(await getDb().select().from(patients)).toHaveLength(6);
+  }, 60_000);
 });

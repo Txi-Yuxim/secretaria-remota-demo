@@ -16,6 +16,18 @@ Domínio, servidor VPS no Brasil, e-mail (provedor de e-mail transacional), cont
 2. Clonar o repositório e criar `.env.production` a partir de `.env.example` (passo 3). O arquivo fica só no servidor, com permissão `600`.
 3. Subir: `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build`. O serviço `migrate` aplica as migrações do zero antes de o app e o worker subirem; o Caddy obtém o certificado HTTPS de `APP_DOMAIN`.
 4. Conferir: `docker compose -f docker-compose.prod.yml ps` (app, worker, db e caddy no ar) e `docker compose -f docker-compose.prod.yml logs app worker` (nenhum "recusou subir").
+5. Conferir a marca do banco: `docker compose -f docker-compose.prod.yml exec db psql -U secretaria -d secretaria -c "SELECT mode, marked_at FROM database_mode"` deve mostrar `production` (veja abaixo).
+
+### Marca do banco (`database_mode`, migração 0009)
+
+A migração `0009_d5_database_mode` cria a tabela `database_mode`, com no máximo uma linha: `demo` ou `production`. Ela diz para que serve o banco e é o que impede a demonstração de apagar dados reais:
+
+- O **primeiro início com `DEMO_MODE=false`** (app ou worker) grava `production` num banco sem marca. Isso acontece mesmo que o início seja recusado por outro motivo (por exemplo, sem 2FA): um banco iniciado como produção fica marcado.
+- O **seed da demonstração** grava `demo` num banco sem marca, e recusa um banco marcado `production` ou que tenha algum usuário que não seja fictício.
+- O **reset da demonstração** (botão "Restaurar demonstração" e o cron diário) só roda num banco marcado `demo` e sem usuários reais; senão recusa, registra o erro e não apaga nada. Ele nunca esvazia esta tabela.
+- A **demonstração recusa subir** num banco marcado `production`, e a **produção recusa subir** num banco marcado `demo` (dados da demonstração nunca vão para a produção).
+
+Nada no app troca uma marca depois de gravada. Num banco que já existia antes desta migração: a demonstração ganha a marca no próximo `npm run db:seed` (até lá o reset recusa); a produção, no próximo início. Se um banco ficou com a marca errada (por exemplo, um banco de desenvolvimento iniciado uma vez com `DEMO_MODE=false`), só apagar a linha à mão, depois de conferir que é o banco certo: `DELETE FROM database_mode;`. **Nunca fazer isso no banco da produção.**
 
 ### Proxy confiável e IP do cliente
 

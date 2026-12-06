@@ -1,10 +1,9 @@
-import { eq, notInArray, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { recordAudit, type AuditActor } from '@/modules/audit/audit';
-import { DEMO_USER_EMAILS } from '@/modules/auth/demo-users';
-import { users } from '@/modules/auth/schema';
 import { settings } from '@/modules/settings/schema';
 import type { AppConfig } from '../config/env';
 import { getDb } from '../db/client';
+import { hasNonDemoUsers, readDatabaseMode } from '../db/mode';
 import type { DbOrTx } from '../db/types';
 import { logger } from '../logger';
 import { seedExampleData } from './example-data';
@@ -18,13 +17,20 @@ import { seedDemo } from './seed';
  * the request-limit counters (a reset must never lift a limit). Everything else, the simulated
  * clock included (`settings.demo_clock`), goes back to the seed: business time is real time again.
  *
- * No path of the app creates users, so a user who is not fictitious means this is not a demo
- * database (a demo deployed with the production DATABASE_URL, for example): the reset then
- * refuses, logs an error and erases nothing. It never deletes a user.
+ * It only runs on a database marked "demo" (`database_mode`, written by the seed and never
+ * emptied here) and without users other than the fictitious ones: no path of the app creates
+ * users, so such a user means this is not a demo database (a demo deployed with the production
+ * DATABASE_URL, for example). Otherwise it refuses, logs an error and erases nothing. It never
+ * deletes a user.
  */
 
 /** Tables a reset never empties. */
-export const DEMO_RESET_KEEP_TABLES: readonly string[] = ['users', 'sessions', 'rate_limits'];
+export const DEMO_RESET_KEEP_TABLES: readonly string[] = [
+  'users',
+  'sessions',
+  'rate_limits',
+  'database_mode',
+];
 
 /** Real time between two resets, for everyone together (the button is public in the demo). */
 export const DEMO_RESET_MIN_INTERVAL_MS = 60_000;
@@ -52,12 +58,12 @@ export async function resetDemo(
   return db.transaction(async (tx) => {
     // One reset at a time; the second one sees the first's time and waits.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('demo:reset', 0))`);
-    const [stranger] = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(notInArray(users.email, [...DEMO_USER_EMAILS]))
-      .limit(1);
-    if (stranger) {
+    const mode = await readDatabaseMode(tx);
+    if (mode !== 'demo') {
+      logger.error('demo reset refused: not a demo database', { reason: 'mode', mode });
+      return { ok: false, reason: 'not_demo_database' };
+    }
+    if (await hasNonDemoUsers(tx)) {
       logger.error('demo reset refused: not a demo database', { reason: 'non_demo_users' });
       return { ok: false, reason: 'not_demo_database' };
     }

@@ -6,6 +6,7 @@ import { getEmergencySetupStatus } from '@/modules/chatbot/settings';
 import { ConfigError, getConfig, takesWhatsAppMessages, type AppConfig } from './config/env';
 import { decodeEncryptionKey, parseKeyRing } from './crypto';
 import { getDb } from './db/client';
+import { markProductionIfUnmarked, readDatabaseMode } from './db/mode';
 import type { DbOrTx } from './db/types';
 import { describeErrorSafely } from './logger';
 
@@ -70,7 +71,10 @@ export function startupProblems(
 }
 
 /**
- * Checks that need the database, read again at every start (app and worker). Outside DEMO_MODE,
+ * Checks that need the database, read again at every start (app and worker). The database's
+ * mark (`database_mode`): the demo refuses a database marked "production"; outside DEMO_MODE an
+ * unmarked database is marked "production" (the only write here) and one marked "demo" is
+ * refused (demo data never goes to production). Outside DEMO_MODE,
  * the fictitious users must not exist. With a WhatsApp provider, the emergency keywords and text
  * must be saved and valid (rule 4): a missing, empty or invalid saved value refuses to start,
  * never falls back to a default. Without WhatsApp the app starts, and the panel shows a notice.
@@ -80,6 +84,17 @@ export async function databaseStartupProblems(
   db: DbOrTx,
 ): Promise<string[]> {
   const problems: string[] = [];
+  const mode = config.demoMode ? await readDatabaseMode(db) : await markProductionIfUnmarked(db);
+  if (config.demoMode && mode === 'production') {
+    problems.push(
+      'Com DEMO_MODE=true, o banco não pode estar marcado como produção (tabela database_mode): a demonstração nunca roda no banco da produção.',
+    );
+  }
+  if (!config.demoMode && mode === 'demo') {
+    problems.push(
+      'Com DEMO_MODE=false, o banco não pode estar marcado como demonstração (tabela database_mode): use um banco novo, sem dados da demonstração.',
+    );
+  }
   if (!config.demoMode) {
     const found = await db
       .select({ id: users.id })
