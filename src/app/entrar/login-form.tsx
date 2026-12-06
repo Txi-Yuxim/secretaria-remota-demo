@@ -32,6 +32,9 @@ export function LoginForm({ demo }: { demo: boolean }) {
           >
             Entrar como secretária
           </button>
+          <p aria-live="polite" className="min-h-5 text-sm text-slate-600">
+            {demoPending ? 'Entrando… o servidor da demonstração pode levar alguns segundos.' : ''}
+          </p>
         </form>
       )}
 
