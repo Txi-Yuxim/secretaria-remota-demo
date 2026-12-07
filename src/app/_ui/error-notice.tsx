@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { digestCode } from '@/shared/logger';
+import { HomeLink } from './home-link';
 
 /**
  * What an error page shows: a fixed text, never the error's message (a server error's message
@@ -20,6 +20,7 @@ export function ErrorNotice({
   const code = digestCode(error.digest);
   return (
     <main className="mx-auto flex max-w-md flex-col gap-4 px-4 py-10 text-center">
+      <HomeLink />
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p role="alert" className="text-slate-800">
         Não foi possível carregar esta tela. Tente de novo em instantes.
@@ -34,9 +35,6 @@ export function ErrorNotice({
           Tentar de novo
         </button>
       )}
-      <Link href="/" className="text-brand-700 underline">
-        Voltar ao início
-      </Link>
     </main>
   );
 }

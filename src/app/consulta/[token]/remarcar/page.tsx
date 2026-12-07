@@ -6,6 +6,7 @@ import { getSchedulingSettings } from '@/modules/settings/scheduling-settings';
 import { formatLongDate, formatTime, toLocalDate } from '@/shared/time/zoned';
 import { bookingContext, loadLink, param, publicPageAllowed } from '../../../_lib/public';
 import { DayStrip } from '../../../_ui/day-strip';
+import { backLinkClass } from '../../../_ui/home-link';
 import { LinkProblem, PublicMain, TooManyRequests } from '../../../_ui/public-notices';
 import { ui } from '../../../_ui/styles';
 import { RescheduleForm } from '../link-actions';
@@ -30,7 +31,7 @@ export default async function ReschedulePage({ params, searchParams }: Props) {
   if (typeof view === 'string') return <LinkProblem message={view} />;
 
   const back = (
-    <Link href={`/consulta/${token}`} className="text-sm text-brand-700 underline">
+    <Link href={`/consulta/${token}`} className={backLinkClass}>
       ← Voltar para a consulta
     </Link>
   );

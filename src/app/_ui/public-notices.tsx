@@ -1,8 +1,15 @@
 import Link from 'next/link';
+import { HomeLink } from './home-link';
 import { ui } from './styles';
 
+/** Every public and demo page: a way back to the start at the top, whatever the way in. */
 export function PublicMain({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">{children}</main>;
+  return (
+    <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-6">
+      <HomeLink />
+      {children}
+    </main>
+  );
 }
 
 export function TooManyRequests() {

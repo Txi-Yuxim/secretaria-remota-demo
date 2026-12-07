@@ -55,7 +55,11 @@ test('public pages have no axe violations', async ({ page }) => {
   await form.getByRole('button', { name: 'Marcar consulta' }).click();
   await expect(page).toHaveURL(/\/consulta\/[A-Za-z0-9_.-]+\?marcada=1$/);
   await expectNoViolations(page, '/consulta/<link>');
+  // A valid link's page (not just the "link problem" one) also leads back to the start.
+  const home = page.getByRole('main').getByRole('link', { name: 'Voltar ao início', exact: true });
+  await expect(home).toBeVisible();
   const link = new URL(page.url()).pathname;
   await page.goto(`${link}/remarcar`);
   await expectNoViolations(page, '/consulta/<link>/remarcar');
+  await expect(home).toBeVisible();
 });
