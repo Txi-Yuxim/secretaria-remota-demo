@@ -6,6 +6,8 @@ Este arquivo é a fonte de verdade do projeto. Se uma decisão mudar, atualize e
 
 **Estado atual: construir primeiro SOMENTE o modo demonstração, com custo zero.** Leia a seção 15 antes de começar. A demonstração é feita para ser publicada no portfólio e para virar a versão de produção da médica sem reescrever nada (seção 16). As seções 1 a 14 descrevem o produto completo e valem para os dois modos; onde falarem de produção (WhatsApp real, Google Agenda, backup, servidor), isso fica para depois da demonstração.
 
+**Demonstração concluída (D0 a D5) e publicada** em https://secretaria-remota-demo.vercel.app (desde 2026-12-07, pelo roteiro de `docs/DEPLOY-VERCEL.md`). Próximo passo: a médica avaliar a demonstração; a produção (M0 a M6) só começa com a aprovação dela.
+
 ## 1. Contexto
 
 - Projeto gratuito feito para uma médica com consultório, que será a dona de todas as contas (domínio, servidor, WhatsApp, Google). O desenvolvedor opera o sistema para ela.
@@ -159,7 +161,7 @@ Trabalhar nesta ordem. Cada marco termina com testes passando e uma demonstraç�
 - **D2 – Agendamento online:** página pública, cadastro mínimo com consentimento fictício, links seguros de confirmar, remarcar e cancelar, link de consulta online simulado, validação de origem nas rotas de API públicas, tela de configurações, permissões por papel (seção 9), limite de requisições nas ações do painel com um envoltório compartilhado (na demonstração o painel é público pelo login rápido) e limite de tamanho e linhas também na importação.
 - **D3 – Lembretes simulados:** `scheduled_jobs` gravados na mesma transação da consulta (outbox), `processDueJobs`, caixa de saída simulada, confirmação, painel de pendências, lista de espera, botão "avançar o tempo", lista de destinatários permitidos ligada por configuração explícita (não por `NODE_ENV`), job de limpeza de sessões vencidas e de contadores antigos de `rate_limits`. Também: confirmação de agendamento, remarcação e cancelamento (inclusive pelo link) enviados para a caixa de saída simulada, com o link do paciente; lista de espera oferecendo a vaga ao primeiro da fila depois de um cancelamento; link do paciente visível no painel, na tela da consulta, para a equipe copiar.
 - **D4 – Simulador de WhatsApp:** tela de conversa que fala com o mesmo módulo do chatbot (FAQ, agendar, remarcar, cancelar, repasse para humano, mensagem de urgência).
-- **D5 – Acabamento e publicação:** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`. A lista de variáveis a cadastrar na Vercel inclui `MEETING_LINK_PROVIDER=static` e `STATIC_MEETING_URL` (link simulado em `example.com`). No D5 ou no M6: paginação na busca de pacientes, exportação da agenda em CSV e testes automáticos de acessibilidade (axe) no Playwright.
+- **D5 – Acabamento e publicação (concluído e publicado em 2026-12-07, https://secretaria-remota-demo.vercel.app):** dados fictícios de exemplo, reset diário, avisos de demonstração, PWA, revisão de segurança com CSP, README com capturas de tela, implantação gratuita (Vercel + Neon), `docs/MIGRATION.md`. A lista de variáveis a cadastrar na Vercel inclui `MEETING_LINK_PROVIDER=static` e `STATIC_MEETING_URL` (link simulado em `example.com`). No D5 ou no M6: paginação na busca de pacientes, exportação da agenda em CSV e testes automáticos de acessibilidade (axe) no Playwright.
 
 ### Depois: produção (somente quando a médica aprovar a demonstração)
 

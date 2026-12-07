@@ -1,5 +1,7 @@
 # Secretária Remota (DEMO)
 
+**[Ver a demonstração](https://secretaria-remota-demo.vercel.app)** · https://secretaria-remota-demo.vercel.app
+
 Secretária remota para consultório médico, como aplicativo web instalável (PWA): agenda, agendamento online, lembretes com confirmação, remarcação e cancelamento por link, lista de espera e atendimento de dúvidas frequentes por WhatsApp, com repasse para uma pessoa.
 
 Esta é a **versão de demonstração**: dados 100% fictícios (nomes "… Exemplo", telefones com DDD 00, e-mails `@example.com`), nenhuma mensagem real é enviada e tudo volta aos dados de exemplo uma vez por dia. O mesmo código vira a versão de produção trocando só configuração (veja [Como migrar para produção](#como-migrar-para-produção)).

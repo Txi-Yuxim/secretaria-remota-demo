@@ -121,7 +121,7 @@ As tarefas do dia a dia (avisos, lembretes, ofertas da lista de espera) **não**
 - [ ] `/demo/outbox` mostra as mensagens "Consulta marcada"; "Avançar o tempo" → "+1 dia" faz aparecer lembretes.
 - [ ] `https://<nome>.vercel.app/api/jobs/run` e `https://<nome>.vercel.app/api/demo/reset` abertos no navegador respondem `{"ok":false,"error":"unauthorized"}`.
 - [ ] Nas ferramentas do navegador (aba Rede), a página tem os cabeçalhos `Content-Security-Policy` e `X-Robots-Tag: noindex, nofollow`.
-- [ ] No celular, o navegador oferece "Instalar app" / "Adicionar à tela inicial" com o nome "Secretária Remota (DEMO)".
+- [ ] No celular, dá para instalar como app com o nome "Secretária Remota (DEMO)". O aviso automático de instalação do navegador pode não aparecer na primeira visita (o navegador decide quando mostrar); o caminho garantido é pelo menu do navegador: no Android (Chrome), ⋮ → **Instalar app**; no iPhone, Safari → **Compartilhar** → **Adicionar à Tela de Início**.
 - [ ] Em **Vercel → Logs**, nenhuma linha com "recusou subir".
 
 ## 8. Depois de publicado
